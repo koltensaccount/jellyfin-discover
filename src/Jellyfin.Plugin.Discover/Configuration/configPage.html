@@ -1,0 +1,174 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Discover</title>
+</head>
+<body>
+  <div id="DiscoverConfigPage" data-role="page" class="page type-interior pluginConfigurationPage" data-require="emby-input,emby-button,emby-checkbox">
+    <div data-role="content">
+      <div class="content-primary">
+        <form id="DiscoverConfigForm">
+          <div class="sectionTitleContainer flex align-items-center">
+            <h2 class="sectionTitle">Discover</h2>
+          </div>
+
+          <p class="fieldDescription" style="margin-bottom:1.5em;">
+            Connect Jellyfin directly to Seerr for a scrollable, quality-filtered Discover page with strict digital-release checks and TV season selection.
+            No extra containers, reverse-proxy routes, or helper plugins required.
+          </p>
+
+          <div class="inputContainer">
+            <label class="inputLabel inputLabelUnfocused" for="SeerrUrl">Seerr URL (Internal)</label>
+            <input id="SeerrUrl" name="SeerrUrl" type="text" is="emby-input" placeholder="http://127.0.0.1:5055" />
+            <div class="fieldDescription">Address reachable from the Jellyfin server (e.g. <code>http://seerr:5055</code> or <code>http://127.0.0.1:5055</code>).</div>
+          </div>
+
+          <div class="inputContainer">
+            <label class="inputLabel inputLabelUnfocused" for="SeerrApiKey">Seerr API Key</label>
+            <input id="SeerrApiKey" name="SeerrApiKey" type="password" is="emby-input" autocomplete="off" />
+            <div class="fieldDescription">Found in Seerr under <strong>Settings &rarr; General &rarr; API Key</strong>. Kept strictly on the server; never sent to browsers.</div>
+          </div>
+
+          <div style="margin: 0.75em 0 1.5em;">
+            <div style="display:flex; align-items:center; gap:1em; flex-wrap:wrap;">
+              <button id="TestConnectionBtn" is="emby-button" type="button" class="raised">
+                <span>Run Setup Check</span>
+              </button>
+              <span id="TestConnectionResult" style="font-size:0.92em; font-weight:600;"></span>
+            </div>
+            <ul id="TestConnectionChecks" style="list-style:none; padding:0; margin:0.75em 0 0; display:none;"></ul>
+          </div>
+
+          <div class="inputContainer">
+            <label class="inputLabel inputLabelUnfocused" for="ReleaseRegion">Digital Release Region</label>
+            <input id="ReleaseRegion" name="ReleaseRegion" type="text" is="emby-input" placeholder="ANY" />
+            <div class="fieldDescription">Use <code>ANY</code> for worldwide digital releases, or a 2-letter ISO country code such as <code>US</code> or <code>GB</code>.</div>
+          </div>
+
+          <div class="checkboxContainer checkboxContainer-withDescription">
+            <label class="emby-checkbox-label">
+              <input id="RequireDigitalRelease" name="RequireDigitalRelease" type="checkbox" is="emby-checkbox" />
+              <span>Require verified digital release (TMDB type 4) for movies</span>
+            </label>
+            <div class="fieldDescription checkboxFieldDescription">Filters out movies still exclusively in theaters.</div>
+          </div>
+
+          <div class="checkboxContainer checkboxContainer-withDescription">
+            <label class="emby-checkbox-label">
+              <input id="HideFavoritesLink" name="HideFavoritesLink" type="checkbox" is="emby-checkbox" />
+              <span>Hide Home Favorites tab in Jellyfin Web</span>
+            </label>
+            <div class="fieldDescription checkboxFieldDescription">Hides the Favorites link from the Home header and sidebar.</div>
+          </div>
+
+          <div class="inputContainer">
+            <label class="inputLabel inputLabelUnfocused" for="CuratedFilePath">Curated Shelves JSON File (Optional)</label>
+            <input id="CuratedFilePath" name="CuratedFilePath" type="text" is="emby-input" placeholder="/config/discover-curated.json" />
+            <div class="fieldDescription">Optional server-side path to a JSON file defining custom top shelves (leave blank for standard Discover shelves).</div>
+          </div>
+
+          <div class="checkboxContainer checkboxContainer-withDescription">
+            <label class="emby-checkbox-label">
+              <input id="DisableScriptInjectionMiddleware" name="DisableScriptInjectionMiddleware" type="checkbox" is="emby-checkbox" />
+              <span>Disable automatic script injection middleware</span>
+            </label>
+            <div class="fieldDescription checkboxFieldDescription">Kill-switch if you prefer loading <code>/Discover/client.js</code> manually.</div>
+          </div>
+
+          <div>
+            <button is="emby-button" type="submit" class="raised button-submit block">
+              <span>Save</span>
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+
+    <script type="text/javascript">
+      (function () {
+        var pluginId = 'd7e4b2c1-9a3f-48d6-b512-7c9f3a6e4108';
+        var page = document.getElementById('DiscoverConfigPage');
+
+        page.addEventListener('pageshow', function () {
+          Dashboard.showLoadingMsg();
+          ApiClient.getPluginConfiguration(pluginId).then(function (cfg) {
+            page.querySelector('#SeerrUrl').value = cfg.SeerrUrl || '';
+            page.querySelector('#SeerrApiKey').value = cfg.SeerrApiKey || '';
+            page.querySelector('#ReleaseRegion').value = cfg.ReleaseRegion || 'ANY';
+            page.querySelector('#RequireDigitalRelease').checked = cfg.RequireDigitalRelease !== false;
+            page.querySelector('#HideFavoritesLink').checked = !!cfg.HideFavoritesLink;
+            page.querySelector('#CuratedFilePath').value = cfg.CuratedFilePath || '';
+            page.querySelector('#DisableScriptInjectionMiddleware').checked = !!cfg.DisableScriptInjectionMiddleware;
+            Dashboard.hideLoadingMsg();
+          });
+        });
+
+        page.querySelector('#TestConnectionBtn').addEventListener('click', function () {
+          var statusEl = page.querySelector('#TestConnectionResult');
+          var listEl = page.querySelector('#TestConnectionChecks');
+          statusEl.textContent = 'Checking Seerr, API key, accounts, and Radarr/Sonarr...';
+          statusEl.style.color = '';
+          listEl.replaceChildren();
+          listEl.style.display = 'none';
+
+          ApiClient.fetch({
+            url: ApiClient.getUrl('Discover/admin/test'),
+            type: 'POST',
+            dataType: 'json',
+            contentType: 'application/json',
+            data: JSON.stringify({
+              seerrUrl: page.querySelector('#SeerrUrl').value,
+              seerrApiKey: page.querySelector('#SeerrApiKey').value
+            })
+          }).then(function (res) {
+            statusEl.textContent = res.message || (res.ok ? 'Connected!' : 'Failed.');
+            statusEl.style.color = res.ok ? '#4ade80' : '#f87171';
+            var checks = Array.isArray(res.checks) ? res.checks : [];
+            if (checks.length > 0) {
+              listEl.style.display = 'block';
+              checks.forEach(function (c) {
+                var li = document.createElement('li');
+                li.style.padding = '0.45em 0.75em';
+                li.style.marginBottom = '0.4em';
+                li.style.borderRadius = '8px';
+                li.style.background = 'color-mix(in srgb, currentColor 7%, transparent)';
+                li.style.fontSize = '0.88em';
+                var icon = c.status === 'ok' ? '✓ ' : (c.status === 'warn' ? '⚠ ' : '✕ ');
+                var color = c.status === 'ok' ? '#4ade80' : (c.status === 'warn' ? '#fbbf24' : '#f87171');
+                var badge = document.createElement('strong');
+                badge.textContent = icon + c.name + ': ';
+                badge.style.color = color;
+                li.appendChild(badge);
+                li.appendChild(document.createTextNode(c.detail || ''));
+                listEl.appendChild(li);
+              });
+            }
+          }).catch(function () {
+            statusEl.textContent = 'Connection test failed.';
+            statusEl.style.color = '#f87171';
+          });
+        });
+
+        page.querySelector('#DiscoverConfigForm').addEventListener('submit', function (e) {
+          e.preventDefault();
+          Dashboard.showLoadingMsg();
+          ApiClient.getPluginConfiguration(pluginId).then(function (cfg) {
+            cfg.SeerrUrl = page.querySelector('#SeerrUrl').value.trim();
+            cfg.SeerrApiKey = page.querySelector('#SeerrApiKey').value.trim();
+            cfg.ReleaseRegion = page.querySelector('#ReleaseRegion').value.trim() || 'ANY';
+            cfg.RequireDigitalRelease = page.querySelector('#RequireDigitalRelease').checked;
+            cfg.HideFavoritesLink = page.querySelector('#HideFavoritesLink').checked;
+            cfg.CuratedFilePath = page.querySelector('#CuratedFilePath').value.trim();
+            cfg.DisableScriptInjectionMiddleware = page.querySelector('#DisableScriptInjectionMiddleware').checked;
+            return ApiClient.updatePluginConfiguration(pluginId, cfg);
+          }).then(function (res) {
+            Dashboard.processPluginConfigurationUpdateResult(res);
+          });
+          return false;
+        });
+      })();
+    </script>
+  </div>
+</body>
+</html>

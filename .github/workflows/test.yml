@@ -1,0 +1,16 @@
+name: Test
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  plugin:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "10.0.x"
+      - name: Build & test Jellyfin.Plugin.Discover
+        run: dotnet test tests/Jellyfin.Plugin.Discover.Tests/Jellyfin.Plugin.Discover.Tests.csproj -c Release

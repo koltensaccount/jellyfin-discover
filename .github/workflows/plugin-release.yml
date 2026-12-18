@@ -1,0 +1,113 @@
+name: Release Jellyfin Plugin & Manifest
+
+on:
+  push:
+    tags:
+      - "v*.*.*"
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Release version (e.g. 1.0.0.0)"
+        required: true
+        default: "1.0.0.0"
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "10.0.x"
+
+      - name: Run unit tests
+        run: dotnet test tests/Jellyfin.Plugin.Discover.Tests/Jellyfin.Plugin.Discover.Tests.csproj -c Release
+
+      - name: Build multi-version Jellyfin 12.x packages & generate manifest.json
+        env:
+          INPUT_VERSION: ${{ github.event.inputs.version }}
+          REF_NAME: ${{ github.ref_name }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          TAG="${REF_NAME}"
+          if [[ -n "$INPUT_VERSION" ]]; then
+            VER="$INPUT_VERSION"
+            TAG="v${VER}"
+          else
+            VER="${REF_NAME#v}"
+            [[ "$VER" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] && VER="${VER}.0"
+          fi
+          echo "TAG=$TAG" >> "$GITHUB_ENV"
+          echo "VER=$VER" >> "$GITHUB_ENV"
+
+          mkdir -p dist
+          TIMESTAMP="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          VERSIONS_JSON="[]"
+
+          for JF_VER in 12.4.0 12.3.0 12.2.0 12.1.0 12.0.0; do
+            OUT="dist/build-${JF_VER}"
+            ZIP="dist/jellyfin-discover-${VER}-jf${JF_VER}.zip"
+            dotnet build src/Jellyfin.Plugin.Discover/Jellyfin.Plugin.Discover.csproj \
+              -c Release \
+              -p:JellyfinVersion="${JF_VER}" \
+              -p:Version="${VER}" \
+              -p:AssemblyVersion="${VER}" \
+              -p:FileVersion="${VER}" \
+              -o "$OUT"
+            (cd "$OUT" && zip -q "../$(basename "$ZIP")" Jellyfin.Plugin.Discover.dll Jellyfin.Plugin.Discover.deps.json)
+            CHECKSUM="$(md5sum "$ZIP" | awk '{print $1}')"
+            URL="https://github.com/${REPO}/releases/download/${TAG}/$(basename "$ZIP")"
+            VERSIONS_JSON="$(python3 -c '
+          import json, sys
+          arr = json.loads(sys.argv[1])
+          arr.append({
+            "version": sys.argv[2],
+            "changelog": "Release " + sys.argv[2],
+            "targetAbi": sys.argv[3] + ".0",
+            "sourceUrl": sys.argv[4],
+            "checksum": sys.argv[5],
+            "timestamp": sys.argv[6]
+          })
+          print(json.dumps(arr))
+          ' "$VERSIONS_JSON" "$VER" "$JF_VER" "$URL" "$CHECKSUM" "$TIMESTAMP")"
+          done
+
+          python3 -c '
+          import json, sys
+          manifest = [{
+            "guid": "d7e4b2c1-9a3f-48d6-b512-7c9f3a6e4108",
+            "name": "Discover",
+            "description": "Scrollable anti-slop Discover page for Jellyfin Web powered by Seerr, with strict TMDB digital-release verification and TV season selection.",
+            "overview": "1-click Discover page for Jellyfin Web powered by Seerr (no extra containers, reverse proxy routes, or helper plugins).",
+            "owner": sys.argv[1].split("/")[0],
+            "category": "General",
+            "versions": json.loads(sys.argv[2])
+          }]
+          with open("dist/manifest.json", "w") as f:
+            json.dump(manifest, f, indent=2)
+            f.write("\n")
+          ' "$REPO" "$VERSIONS_JSON"
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ env.TAG }}
+          name: "Discover ${{ env.VER }}"
+          files: dist/*.zip
+
+      - name: Update manifest.json on main
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git fetch origin main
+          git checkout -B main origin/main
+          cp dist/manifest.json manifest.json
+          git add manifest.json
+          git diff --cached --quiet || (git commit -m "chore: update manifest.json for ${{ env.TAG }}" && git push origin main)
