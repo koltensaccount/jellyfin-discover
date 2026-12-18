@@ -2125,8 +2125,20 @@
       if (!meta.configured) {
         shelvesWrap.replaceChildren();
         statusBanner.hidden = false;
-        statusBanner.textContent =
-          'Discover is not configured yet. Open Dashboard → Plugins → Discover and enter your Seerr URL and API key.';
+        statusBanner.replaceChildren();
+        const msg = el('div', '', 'Discover is not configured yet. Open Dashboard, then Plugins, then Discover to enter your Seerr URL and API key, then click Run Setup Check.');
+        const btnWrap = el('div', '');
+        btnWrap.style.marginTop = '0.85rem';
+        const settingsBtn = document.createElement('button');
+        settingsBtn.type = 'button';
+        settingsBtn.className = 'jf-btn jf-btn--primary';
+        settingsBtn.textContent = 'Open Discover settings';
+        settingsBtn.addEventListener('click', () => {
+          closeDiscoverView();
+          window.location.hash = '#/configurationpage?name=Discover';
+        });
+        btnWrap.append(settingsBtn);
+        statusBanner.append(msg, btnWrap);
         return;
       }
       curatedShelves = meta.curatedShelves || [];
