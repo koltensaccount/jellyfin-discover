@@ -8,44 +8,44 @@
     "category": "General",
     "versions": [
       {
-        "version": "1.1.0.0",
-        "changelog": "Release 1.1.0.0",
+        "version": "1.2.0.0",
+        "changelog": "Release 1.2.0.0",
         "targetAbi": "12.4.0.0",
-        "sourceUrl": "https://github.com/koltensaccount/jellyfin-discover/releases/download/v1.1.0/jellyfin-discover-1.1.0.0-jf12.4.0.zip",
-        "checksum": "e1baf3fac92dc0ea8fa31ba237e40ea7",
-        "timestamp": "2026-12-18T04:20:53Z"
+        "sourceUrl": "https://github.com/koltensaccount/jellyfin-discover/releases/download/v1.2.0/jellyfin-discover-1.2.0.0-jf12.4.0.zip",
+        "checksum": "8bb73e2a3eb317b3ce8184a938597519",
+        "timestamp": "2026-12-18T04:34:18Z"
       },
       {
-        "version": "1.1.0.0",
-        "changelog": "Release 1.1.0.0",
+        "version": "1.2.0.0",
+        "changelog": "Release 1.2.0.0",
         "targetAbi": "12.3.0.0",
-        "sourceUrl": "https://github.com/koltensaccount/jellyfin-discover/releases/download/v1.1.0/jellyfin-discover-1.1.0.0-jf12.3.0.zip",
-        "checksum": "54478a14c21596b8cda56b11e62319b4",
-        "timestamp": "2026-12-18T04:20:53Z"
+        "sourceUrl": "https://github.com/koltensaccount/jellyfin-discover/releases/download/v1.2.0/jellyfin-discover-1.2.0.0-jf12.3.0.zip",
+        "checksum": "0d5f86f65902eec498f40cbdc1c16720",
+        "timestamp": "2026-12-18T04:34:18Z"
       },
       {
-        "version": "1.1.0.0",
-        "changelog": "Release 1.1.0.0",
+        "version": "1.2.0.0",
+        "changelog": "Release 1.2.0.0",
         "targetAbi": "12.2.0.0",
-        "sourceUrl": "https://github.com/koltensaccount/jellyfin-discover/releases/download/v1.1.0/jellyfin-discover-1.1.0.0-jf12.2.0.zip",
-        "checksum": "6188c3002a56e3af482d18d54b0890a6",
-        "timestamp": "2026-12-18T04:20:53Z"
+        "sourceUrl": "https://github.com/koltensaccount/jellyfin-discover/releases/download/v1.2.0/jellyfin-discover-1.2.0.0-jf12.2.0.zip",
+        "checksum": "a9e13d3c292227e7bc5da0caa920d168",
+        "timestamp": "2026-12-18T04:34:18Z"
       },
       {
-        "version": "1.1.0.0",
-        "changelog": "Release 1.1.0.0",
+        "version": "1.2.0.0",
+        "changelog": "Release 1.2.0.0",
         "targetAbi": "12.1.0.0",
-        "sourceUrl": "https://github.com/koltensaccount/jellyfin-discover/releases/download/v1.1.0/jellyfin-discover-1.1.0.0-jf12.1.0.zip",
-        "checksum": "55fc8cc2164ffb6490256d3d06104652",
-        "timestamp": "2026-12-18T04:20:53Z"
+        "sourceUrl": "https://github.com/koltensaccount/jellyfin-discover/releases/download/v1.2.0/jellyfin-discover-1.2.0.0-jf12.1.0.zip",
+        "checksum": "cd3db8cde853a043869ada3585fac3e7",
+        "timestamp": "2026-12-18T04:34:18Z"
       },
       {
-        "version": "1.1.0.0",
-        "changelog": "Release 1.1.0.0",
+        "version": "1.2.0.0",
+        "changelog": "Release 1.2.0.0",
         "targetAbi": "12.0.0.0",
-        "sourceUrl": "https://github.com/koltensaccount/jellyfin-discover/releases/download/v1.1.0/jellyfin-discover-1.1.0.0-jf12.0.0.zip",
-        "checksum": "4df150a3b20a46504314ff2ef2dd90f1",
-        "timestamp": "2026-12-18T04:20:53Z"
+        "sourceUrl": "https://github.com/koltensaccount/jellyfin-discover/releases/download/v1.2.0/jellyfin-discover-1.2.0.0-jf12.0.0.zip",
+        "checksum": "92e9c2f8310125928527622ee8d4a1c4",
+        "timestamp": "2026-12-18T04:34:18Z"
       }
     ]
   }
