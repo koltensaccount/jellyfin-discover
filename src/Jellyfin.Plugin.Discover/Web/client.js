@@ -2194,12 +2194,13 @@
     const clampedIdx = Math.min(Math.max(0, desiredIdx), libLinks.length);
     if (clampedIdx < libLinks.length) {
       const ref = libLinks[clampedIdx];
-      if (link.parentNode !== muiBar || link.nextElementSibling !== ref) {
+      if (ref !== link && (link.parentNode !== muiBar || link.nextElementSibling !== ref)) {
         muiBar.insertBefore(link, ref);
       }
     } else {
-      const afterLast = libLinks[libLinks.length - 1].nextElementSibling;
-      if (link.parentNode !== muiBar || link.nextElementSibling !== afterLast) {
+      const lastLib = libLinks[libLinks.length - 1];
+      if (link.parentNode !== muiBar || link.previousElementSibling !== lastLib) {
+        const afterLast = lastLib.nextElementSibling === link ? link.nextElementSibling : lastLib.nextElementSibling;
         muiBar.insertBefore(link, afterLast);
       }
     }

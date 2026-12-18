@@ -326,3 +326,30 @@ test("Booting with saved localStorage jfDiscoverNavOrder=2 places Discover after
   });
   assert.deepEqual(muiStack.children.map((n) => n.textContent), ["koltensserver", "Movies", "Shows", "Discover"]);
 });
+
+test("Positioning Discover at the end (index >= libLinks.length) is idempotent and never triggers an infinite MutationObserver loop", async () => {
+  const { muiStack } = createEnv({
+    hash: "#/home",
+    initialStorage: { "u1-jfDiscoverNavOrder": "2" },
+  });
+  let insertCount = 0;
+  const origInsert = muiStack.insertBefore.bind(muiStack);
+  muiStack.insertBefore = (newNode, refNode) => {
+    insertCount++;
+    assert.ok(insertCount < 10, "Infinite insertBefore loop detected!");
+    return origInsert(newNode, refNode);
+  };
+  // Re-trigger positioning via a second boot simulation or synthetic check
+  assert.deepEqual(muiStack.children.map((n) => n.textContent), ["koltensserver", "Movies", "Shows", "Discover"]);
+  // Calling insertBefore with Discover already after Shows must not happen when ensureNavEntries runs again
+  const env2 = createEnv({
+    hash: "#/mypreferenceshome",
+    initialStorage: { "u1-jfDiscoverNavOrder": "2" },
+  });
+  let moves = 0;
+  const orig2 = env2.muiStack.insertBefore.bind(env2.muiStack);
+  env2.muiStack.insertBefore = (a, b) => { moves++; return orig2(a, b); };
+  await new Promise((r) => setTimeout(r, 40));
+  env2.form.dispatchEvent({ type: "submit" });
+  assert.equal(moves, 0, "Expected zero redundant DOM moves when Discover is already at index 2");
+});
