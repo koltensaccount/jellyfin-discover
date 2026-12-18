@@ -1,6 +1,6 @@
 name: "Discover"
 guid: "d7e4b2c1-9a3f-48d6-b512-7c9f3a6e4108"
-version: "1.0.0.0"
+version: "1.1.0.0"
 targetAbi: "12.4.0.0"
 framework: "net10.0"
 overview: "Scrollable anti-slop Discover page for Jellyfin Web powered by Seerr, with strict digital-release filtering and TV season selection."
@@ -12,4 +12,4 @@ owner: "koltensaccount"
 category: "General"
 artifacts:
   - "Jellyfin.Plugin.Discover.dll"
-changelog: "Initial 1-click native plugin release."
+changelog: "Add native Home Screen Discover shelves, per-user Hide Favorites toggle in Profile -> Home, and SPA route cleanup."

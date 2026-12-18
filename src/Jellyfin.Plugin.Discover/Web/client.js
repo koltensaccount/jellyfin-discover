@@ -1,6 +1,8 @@
 (() => {
   if (window.__jfDiscoverPluginLoaded) return;
   window.__jfDiscoverPluginLoaded = true;
+  const manageHomeSections = !window.__jfDiscoverHomeSectionsLoaded;
+  window.__jfDiscoverHomeSectionsLoaded = true;
 
   const ROUTE_HASH = '#/discover';
   const PAGE_ID = 'jf-discover-page';
@@ -49,7 +51,9 @@
       }
 
       /* Theme-adaptive tokens derived exclusively from Jellyfin's standard CSS variables */
-      #${PAGE_ID} {
+      #${PAGE_ID},
+      .jf-home-discover,
+      .jf-dialog {
         --jfd-bg: var(--jf-palette-background-default, #101010);
         --jfd-paper: var(--jf-palette-background-paper, #1c1c20);
         --jfd-text: var(--jf-palette-text-primary, inherit);
@@ -57,13 +61,15 @@
         --jfd-accent: var(--jf-palette-primary-main, #00a4dc);
         --jfd-accent-text: var(--jf-palette-primary-contrastText, #ffffff);
         --jfd-border: var(--jf-palette-divider, rgba(128, 128, 128, 0.24));
-        --jfd-radius: var(--jf-card-borderRadius, 8px);
+        --jfd-radius: var(--jf-art, var(--jf-card-borderRadius, 8px));
         --jfd-surface-tint: color-mix(in srgb, var(--jfd-text) 7%, transparent);
         --jfd-surface-hover: color-mix(in srgb, var(--jfd-text) 14%, transparent);
+      }
 
+      #${PAGE_ID} {
         position: fixed;
         inset: 0;
-        z-index: 50;
+        z-index: 900;
         overflow-y: auto;
         overflow-x: hidden;
         background: var(--jfd-bg);
@@ -73,7 +79,30 @@
         box-sizing: border-box;
       }
       #${PAGE_ID}[hidden] { display: none !important; }
-      #${PAGE_ID} * { box-sizing: border-box; }
+      #${PAGE_ID} *,
+      .jf-home-discover *,
+      .jf-dialog * { box-sizing: border-box; }
+
+      .jf-home-discover {
+        position: relative;
+        font-family: inherit;
+      }
+      .homeSectionsContainer .jf-home-discover {
+        color: inherit;
+      }
+      .jf-home-discover .jf-rail-wrap { color: var(--jfd-text); }
+      .jf-home-discover .sectionTitleTextButton {
+        text-decoration: none;
+        align-items: center;
+      }
+      .jf-home-discover .jf-rail {
+        padding: 0.4rem 3.3% 0.75rem;
+        scroll-padding-left: 3.3%;
+        gap: 1.5rem;
+      }
+      .jf-home-discover .jf-arrow--prev { left: 12px; }
+      .jf-home-discover .jf-arrow--next { right: 12px; }
+      .jf-home-discover .jf-shelf-msg { padding: 0.75rem 3.3%; }
 
       .jf-shelf {
         margin-bottom: 2.15rem;
@@ -390,9 +419,104 @@
     return window.ApiClient || null;
   }
 
+  const HOME_VALUE_PREFIX = 'discover:';
+  const HOME_OPTGROUP_ATTR = 'data-jf-discover-optgroup';
+  const CUSTOM_PREF_KEY = 'discoverHomeSections';
+  const HIDE_FAVS_PREF_KEY = 'jfHideFavorites';
+  const HIDE_FAVS_CLASS = 'jf-discover-hide-favs';
+  const HIDE_FAVS_INPUT_ID = 'jfHideFavorites';
+  const sharedPrefsState = (window.__jfDiscoverPrefsSync = window.__jfDiscoverPrefsSync || {
+    recentSaveByUid: {},
+    explicitHideFavsByUid: {},
+    discoverMapByUid: {}
+  });
+  sharedPrefsState.recentSaveByUid = sharedPrefsState.recentSaveByUid || {};
+  sharedPrefsState.explicitHideFavsByUid = sharedPrefsState.explicitHideFavsByUid || {};
+  sharedPrefsState.discoverMapByUid = sharedPrefsState.discoverMapByUid || {};
+
   function isDiscoverRoute() {
     const h = (window.location.hash || '').toLowerCase();
     return h === ROUTE_HASH || h.startsWith(ROUTE_HASH + '?');
+  }
+
+  function isHomeRoute() {
+    if (isDiscoverRoute()) return false;
+    const h = (window.location.hash || '').toLowerCase();
+    if (!h || h === '#' || h === '#/' || h === '#/home' || h === '#/home/' || h === '#/home.html') return true;
+    if (h.startsWith('#/home?') || h.startsWith('#/home/?') || h.startsWith('#/home.html?')) {
+      return !/[?&]tab=1(?:&|$)/.test(h);
+    }
+    return false;
+  }
+
+  function getActiveHomePrefsRoot() {
+    const pages = document.querySelectorAll('.page, [data-role="page"]');
+    for (const p of pages) {
+      if (!p.classList.contains('hide') && p.querySelector('select[id^="selectHomeSection"]')) {
+        return p;
+      }
+    }
+    const sel = document.getElementById('selectHomeSection1');
+    if (sel && !sel.closest('.page.hide, [data-role="page"].hide')) {
+      return sel.closest('.page, [data-role="page"]') || document;
+    }
+    return null;
+  }
+
+  function isHomePrefsRoute() {
+    const h = (window.location.hash || '').toLowerCase();
+    if (h === '#/mypreferenceshome' || h.startsWith('#/mypreferenceshome?')) return true;
+    if (h && h !== '#' && h !== '#/') return false;
+    return Boolean(getActiveHomePrefsRoot());
+  }
+
+  function getPrefsTargetUserId() {
+    const hash = window.location.hash || '';
+    const qIdx = hash.indexOf('?');
+    if (qIdx >= 0) {
+      const params = new URLSearchParams(hash.slice(qIdx + 1));
+      const fromUrl = params.get('userId');
+      if (fromUrl) return fromUrl;
+    }
+    return getApiClient()?.getCurrentUserId?.() || null;
+  }
+
+  function buildHomeOptionList(curatedList) {
+    const options = [];
+    for (const shelf of curatedList || []) {
+      if (!shelf?.id || !shelf?.title) continue;
+      options.push({
+        value: HOME_VALUE_PREFIX + 'curated:' + shelf.id,
+        dropdownLabel: 'Discover: ' + shelf.title,
+        shelfTitle: shelf.title,
+        kind: 'curated',
+        id: shelf.id
+      });
+    }
+    for (const def of SHELF_PLAN) {
+      options.push({
+        value: HOME_VALUE_PREFIX + def.type + ':' + def.shelf,
+        dropdownLabel: 'Discover: ' + def.title,
+        shelfTitle: def.title,
+        kind: 'dynamic',
+        type: def.type,
+        shelf: def.shelf
+      });
+    }
+    return options;
+  }
+
+  function parseHomeValue(val) {
+    if (!val || typeof val !== 'string' || !val.startsWith(HOME_VALUE_PREFIX)) return null;
+    if (val.startsWith(HOME_VALUE_PREFIX + 'curated:')) {
+      const id = val.slice((HOME_VALUE_PREFIX + 'curated:').length);
+      return id ? { kind: 'curated', id, value: val } : null;
+    }
+    const parts = val.slice(HOME_VALUE_PREFIX.length).split(':');
+    if (parts.length !== 2) return null;
+    const def = SHELF_PLAN.find((d) => d.type === parts[0] && d.shelf === parts[1]);
+    if (!def) return null;
+    return { kind: 'dynamic', type: def.type, shelf: def.shelf, title: def.title, value: val };
   }
 
   let pageEl = null;
@@ -403,10 +527,17 @@
   let account = null;
   let curatedShelves = [];
   let shelfObserver = null;
+  let homeShelfObserver = null;
   let renderSeq = 0;
+  let homeRenderSeq = 0;
   let configLoadedFor = null;
+  let discoverMetaState = { uid: null, promise: null, data: null };
+  let homePrefsCache = { uid: null, fetchedAt: 0, prefs: null, hideFavs: null, promise: null };
+  let recentSavedPrefs = { uid: null, savedAt: 0, prefs: null, hideFavs: null };
+  let homeSyncScheduled = false;
+  let homePrefsSyncScheduled = false;
 
-  const hiddenKey = () => 'jf-discover:' + account;
+  const hiddenKey = () => 'jf-discover:' + (account || getApiClient()?.getCurrentUserId?.() || '');
   const getHidden = () => {
     try {
       return new Set(JSON.parse(localStorage.getItem(hiddenKey()) || '[]'));
@@ -443,7 +574,18 @@
     return data;
   }
 
+  function ensureDialog() {
+    if (dialog) return dialog;
+    dialog = el('dialog', 'jf-dialog');
+    dialog.addEventListener('click', (e) => {
+      if (e.target === dialog) dialog.close();
+    });
+    document.body.appendChild(dialog);
+    return dialog;
+  }
+
   function ensurePageDom() {
+    ensureDialog();
     if (pageEl) return;
     pageEl = el('main');
     pageEl.id = PAGE_ID;
@@ -454,16 +596,13 @@
     statusBanner.hidden = true;
     shelvesWrap = el('div', 'jf-shelves');
     footerBar = el('div', 'jf-discover-footer');
-    dialog = el('dialog', 'jf-dialog');
-    dialog.addEventListener('click', (e) => {
-      if (e.target === dialog) dialog.close();
-    });
 
-    pageEl.append(statusBanner, shelvesWrap, footerBar, dialog);
+    pageEl.append(statusBanner, shelvesWrap, footerBar);
     document.body.appendChild(pageEl);
   }
 
   function updateFooter() {
+    if (!footerBar) return;
     footerBar.replaceChildren();
     const skipped = getHidden();
     if (skipped.size > 0) {
@@ -482,7 +621,7 @@
   }
 
   function removeItemFromDom(itemKey) {
-    for (const card of shelvesWrap.querySelectorAll(`[data-item-key="${CSS.escape(itemKey)}"]`)) {
+    for (const card of document.querySelectorAll(`[data-item-key="${CSS.escape(itemKey)}"]`)) {
       card.remove();
     }
     updateFooter();
@@ -529,7 +668,11 @@
   }
 
   function openModal(item, cardEl) {
+    ensureDialog();
     const client = getApiClient();
+    if (!account && client?.getCurrentUserId?.()) {
+      account = client.getCurrentUserId();
+    }
     const key = item.type + ':' + item.id;
     const isTv = item.type === 'tv';
     dialog.replaceChildren();
@@ -834,16 +977,964 @@
     for (const sec of dynamicNodes.slice(3)) shelfObserver.observe(sec);
   }
 
+  async function ensureDiscoverMeta(uid) {
+    if (!uid) return { configured: false, hideFavoritesLink: false, curatedShelves: [] };
+    if (discoverMetaState.uid === uid && discoverMetaState.data) {
+      return discoverMetaState.data;
+    }
+    if (discoverMetaState.uid === uid && discoverMetaState.promise) {
+      return discoverMetaState.promise;
+    }
+    discoverMetaState = { uid, data: null, promise: null };
+    const promise = (async () => {
+      const cfg = await api('public-config');
+      let curated = [];
+      if (cfg.configured) {
+        const res = await api('curated').catch(() => ({ shelves: [] }));
+        curated = Array.isArray(res?.shelves) ? res.shelves : [];
+      }
+      const data = {
+        configured: Boolean(cfg.configured),
+        hideFavoritesLink: Boolean(cfg.hideFavoritesLink),
+        curatedShelves: curated
+      };
+      if (discoverMetaState.uid === uid) {
+        discoverMetaState.data = data;
+        curatedShelves = curated;
+      }
+      return data;
+    })().catch((err) => {
+      if (discoverMetaState.uid === uid) {
+        discoverMetaState = { uid: null, data: null, promise: null };
+      }
+      throw err;
+    });
+    discoverMetaState.promise = promise;
+    return promise;
+  }
+
+  function localDiscoverHomeKey(uid) {
+    return 'jf-discover-home:' + uid;
+  }
+
+  function readLocalDiscoverMap(uid) {
+    if (!uid) return {};
+    try {
+      const raw = localStorage.getItem(localDiscoverHomeKey(uid));
+      const parsed = raw ? JSON.parse(raw) : null;
+      if (parsed && typeof parsed === 'object') {
+        const clean = {};
+        for (let i = 0; i < 10; i++) {
+          const v = parsed[String(i)];
+          if (typeof v === 'string' && v.startsWith(HOME_VALUE_PREFIX)) {
+            clean[String(i)] = v;
+          }
+        }
+        return clean;
+      }
+    } catch {}
+    return {};
+  }
+
+  function writeLocalDiscoverMap(uid, map) {
+    if (!uid) return;
+    try {
+      localStorage.setItem(localDiscoverHomeKey(uid), JSON.stringify(map || {}));
+    } catch {}
+  }
+
+  function getBootUserId() {
+    const liveUid = getApiClient()?.getCurrentUserId?.();
+    if (liveUid) return liveUid;
+    try {
+      const raw = localStorage.getItem('jellyfin_credentials');
+      if (!raw) return null;
+      const parsed = JSON.parse(raw);
+      const servers = Array.isArray(parsed?.Servers) ? parsed.Servers : [];
+      const sorted = servers
+        .filter((s) => s && typeof s.UserId === 'string' && s.UserId)
+        .sort((a, b) => (b.DateLastAccessed || 0) - (a.DateLastAccessed || 0));
+      return sorted[0]?.UserId || null;
+    } catch {
+      return null;
+    }
+  }
+
+  function localHideFavsKey(uid) {
+    return 'jf-discover-hide-favs:' + uid;
+  }
+
+  function readLocalHideFavs(uid) {
+    if (!uid) return null;
+    try {
+      const raw = localStorage.getItem(localHideFavsKey(uid));
+      if (raw === 'true') return true;
+      if (raw === 'false') return false;
+    } catch {}
+    return null;
+  }
+
+  function writeLocalHideFavs(uid, hidden) {
+    if (!uid || typeof hidden !== 'boolean') return;
+    try {
+      localStorage.setItem(localHideFavsKey(uid), hidden ? 'true' : 'false');
+    } catch {}
+  }
+
+  function applyHideFavoritesClass(hidden) {
+    document.documentElement.classList.toggle(HIDE_FAVS_CLASS, Boolean(hidden));
+  }
+
+  function applyBootHideFavorites() {
+    const uid = getBootUserId();
+    if (!uid) {
+      applyHideFavoritesClass(false);
+      return;
+    }
+    const localVal = readLocalHideFavs(uid);
+    if (localVal !== null) {
+      applyHideFavoritesClass(localVal);
+    }
+  }
+
+  function parseHideFavsPref(customPrefs) {
+    if (!customPrefs || typeof customPrefs !== 'object') return null;
+    const raw = customPrefs[HIDE_FAVS_PREF_KEY];
+    if (raw === 'true') return true;
+    if (raw === 'false') return false;
+    return null;
+  }
+
+  function resolveEffectiveHideFavorites(userHideFavs, meta) {
+    if (userHideFavs === true || userHideFavs === false) return userHideFavs;
+    return Boolean(meta?.hideFavoritesLink);
+  }
+
+  function normalizeDiscoverPayloadMap(rawMap) {
+    const clean = {};
+    if (!rawMap || typeof rawMap !== 'object') return clean;
+    for (let i = 0; i < 10; i++) {
+      const k = String(i);
+      const v = rawMap[k];
+      if (typeof v === 'string' && v.startsWith(HOME_VALUE_PREFIX)) {
+        clean[k] = v;
+      }
+    }
+    return clean;
+  }
+
+  function applyDiscoverMapToCustomPrefs(customPrefs, uid, mapObj) {
+    const clean = normalizeDiscoverPayloadMap(mapObj);
+    for (const k of Object.keys(clean)) {
+      customPrefs['homesection' + k] = 'none';
+      try { localStorage.setItem(uid + '-homesection' + k, 'none'); } catch {}
+    }
+    customPrefs[CUSTOM_PREF_KEY] = JSON.stringify(clean);
+    sharedPrefsState.discoverMapByUid[uid] = clean;
+  }
+
+  function ensureUpdatePrefsHook() {
+    const client = getApiClient();
+    if (!client || typeof client.updateDisplayPreferences !== 'function' || client.__jfDiscoverPrefsHooked) {
+      return;
+    }
+    client.__jfDiscoverPrefsHooked = true;
+    const origUpdate = client.updateDisplayPreferences;
+    client.updateDisplayPreferences = function (displayPreferencesId, obj, userId, clientApp) {
+      if (
+        displayPreferencesId === 'usersettings' &&
+        (!clientApp || clientApp === 'emby') &&
+        obj &&
+        typeof obj === 'object'
+      ) {
+        const uid = userId || client.getCurrentUserId?.();
+        if (uid) {
+          obj.CustomPrefs = obj.CustomPrefs && typeof obj.CustomPrefs === 'object' ? obj.CustomPrefs : {};
+          const recent = sharedPrefsState.recentSaveByUid[uid];
+          if (recent && Date.now() - recent.savedAt < 10000) {
+            if (recent.prefs && typeof recent.prefs === 'object') {
+              applyDiscoverMapToCustomPrefs(obj.CustomPrefs, uid, recent.prefs);
+            }
+            if (typeof recent.hideFavs === 'boolean') {
+              obj.CustomPrefs[HIDE_FAVS_PREF_KEY] = recent.hideFavs ? 'true' : 'false';
+            }
+            recent.flushedByHook = true;
+          } else {
+            if (typeof obj.CustomPrefs[CUSTOM_PREF_KEY] !== 'string') {
+              const knownMap = sharedPrefsState.discoverMapByUid[uid];
+              if (knownMap && typeof knownMap === 'object') {
+                applyDiscoverMapToCustomPrefs(obj.CustomPrefs, uid, knownMap);
+              } else {
+                const localMap = readLocalDiscoverMap(uid);
+                if (Object.keys(localMap).length > 0) {
+                  applyDiscoverMapToCustomPrefs(obj.CustomPrefs, uid, localMap);
+                }
+              }
+            }
+            if (
+              typeof sharedPrefsState.explicitHideFavsByUid[uid] === 'boolean' &&
+              obj.CustomPrefs[HIDE_FAVS_PREF_KEY] !== 'true' &&
+              obj.CustomPrefs[HIDE_FAVS_PREF_KEY] !== 'false'
+            ) {
+              obj.CustomPrefs[HIDE_FAVS_PREF_KEY] = sharedPrefsState.explicitHideFavsByUid[uid] ? 'true' : 'false';
+            }
+          }
+        }
+      }
+      return origUpdate.apply(this, arguments);
+    };
+  }
+
+  function parseDiscoverCustomPref(customPrefs) {
+    if (!customPrefs || typeof customPrefs !== 'object') return null;
+    const raw = customPrefs[CUSTOM_PREF_KEY];
+    if (typeof raw !== 'string') return null;
+    try {
+      const obj = JSON.parse(raw);
+      if (!obj || typeof obj !== 'object') return {};
+      const clean = {};
+      for (let i = 0; i < 10; i++) {
+        const v = obj[String(i)];
+        if (typeof v === 'string' && v.startsWith(HOME_VALUE_PREFIX)) {
+          clean[String(i)] = v;
+        }
+      }
+      return clean;
+    } catch {
+      return {};
+    }
+  }
+
+  async function fetchUserHomePrefs(uid, force = false) {
+    if (!uid) return { discoverMap: {}, hideFavorites: null };
+    const sharedRecent = sharedPrefsState.recentSaveByUid[uid];
+    if (sharedRecent && Date.now() - sharedRecent.savedAt < 8000) {
+      return {
+        discoverMap: { ...(sharedRecent.prefs || {}) },
+        hideFavorites: typeof sharedRecent.hideFavs === 'boolean' ? sharedRecent.hideFavs : null
+      };
+    }
+    if (
+      recentSavedPrefs.uid === uid &&
+      recentSavedPrefs.prefs &&
+      Date.now() - recentSavedPrefs.savedAt < 8000
+    ) {
+      return {
+        discoverMap: { ...recentSavedPrefs.prefs },
+        hideFavorites: typeof recentSavedPrefs.hideFavs === 'boolean' ? recentSavedPrefs.hideFavs : null
+      };
+    }
+    if (
+      !force &&
+      homePrefsCache.uid === uid &&
+      homePrefsCache.prefs &&
+      Date.now() - homePrefsCache.fetchedAt < 15000
+    ) {
+      return {
+        discoverMap: { ...homePrefsCache.prefs },
+        hideFavorites: homePrefsCache.hideFavs
+      };
+    }
+    if (
+      force &&
+      homePrefsCache.uid === uid &&
+      homePrefsCache.prefs &&
+      Date.now() - homePrefsCache.fetchedAt < 1500
+    ) {
+      return {
+        discoverMap: { ...homePrefsCache.prefs },
+        hideFavorites: homePrefsCache.hideFavs
+      };
+    }
+    if (homePrefsCache.uid === uid && homePrefsCache.promise) {
+      return homePrefsCache.promise;
+    }
+
+    const client = getApiClient();
+    const localMap = readLocalDiscoverMap(uid);
+    const localHideFavs = readLocalHideFavs(uid);
+    if (!client || !client.accessToken?.()) {
+      return { discoverMap: localMap, hideFavorites: localHideFavs };
+    }
+
+    const promise = (async () => {
+      let resolved = localMap;
+      let resolvedHideFavs = localHideFavs;
+      let fetchedOk = false;
+      try {
+        const token = client.accessToken();
+        const url = client.getUrl('DisplayPreferences/usersettings', {
+          userId: uid,
+          client: 'emby'
+        });
+        const resp = await fetch(url, {
+          method: 'GET',
+          headers: {
+            Authorization: 'MediaBrowser Token="' + token + '"',
+            'X-Emby-Token': token,
+            Accept: 'application/json'
+          }
+        });
+        if (resp.ok) {
+          fetchedOk = true;
+          const data = await resp.json().catch(() => null);
+          const fromServer = parseDiscoverCustomPref(data?.CustomPrefs);
+          if (fromServer !== null) {
+            resolved = fromServer;
+            writeLocalDiscoverMap(uid, resolved);
+            sharedPrefsState.discoverMapByUid[uid] = { ...resolved };
+          }
+          const fromServerHide = parseHideFavsPref(data?.CustomPrefs);
+          resolvedHideFavs = fromServerHide;
+          if (fromServerHide !== null) {
+            sharedPrefsState.explicitHideFavsByUid[uid] = fromServerHide;
+          }
+        }
+      } catch {}
+      homePrefsCache = {
+        uid: fetchedOk ? uid : null,
+        fetchedAt: fetchedOk ? Date.now() : 0,
+        prefs: fetchedOk ? resolved : null,
+        hideFavs: fetchedOk ? resolvedHideFavs : null,
+        promise: null
+      };
+      return { discoverMap: { ...resolved }, hideFavorites: resolvedHideFavs };
+    })();
+
+    homePrefsCache = { uid, fetchedAt: 0, prefs: homePrefsCache.prefs, hideFavs: homePrefsCache.hideFavs, promise };
+    return promise;
+  }
+
+  async function fetchDiscoverHomeMap(uid, force = false) {
+    const res = await fetchUserHomePrefs(uid, force);
+    return res.discoverMap;
+  }
+
+  async function persistDiscoverHomeMap(uid, discoverMap, hideFavorites) {
+    const client = getApiClient();
+    if (!uid || !client || !client.accessToken?.()) return;
+    try {
+      const token = client.accessToken();
+      const url = client.getUrl('DisplayPreferences/usersettings', {
+        userId: uid,
+        client: 'emby'
+      });
+      const getResp = await fetch(url, {
+        method: 'GET',
+        headers: {
+          Authorization: 'MediaBrowser Token="' + token + '"',
+          'X-Emby-Token': token,
+          Accept: 'application/json'
+        }
+      });
+      if (!getResp.ok) return;
+      const prefs = await getResp.json().catch(() => null);
+      if (!prefs || typeof prefs !== 'object') return;
+      prefs.CustomPrefs = prefs.CustomPrefs && typeof prefs.CustomPrefs === 'object' ? prefs.CustomPrefs : {};
+
+      const clean = {};
+      for (let i = 0; i < 10; i++) {
+        const key = String(i);
+        const v = discoverMap[key];
+        if (typeof v === 'string' && v.startsWith(HOME_VALUE_PREFIX)) {
+          clean[key] = v;
+          prefs.CustomPrefs['homesection' + i] = 'none';
+          try { localStorage.setItem(uid + '-homesection' + i, 'none'); } catch {}
+        }
+      }
+      prefs.CustomPrefs[CUSTOM_PREF_KEY] = JSON.stringify(clean);
+      sharedPrefsState.discoverMapByUid[uid] = { ...clean };
+      if (typeof hideFavorites === 'boolean') {
+        prefs.CustomPrefs[HIDE_FAVS_PREF_KEY] = hideFavorites ? 'true' : 'false';
+      }
+
+      await fetch(url, {
+        method: 'POST',
+        headers: {
+          Authorization: 'MediaBrowser Token="' + token + '"',
+          'X-Emby-Token': token,
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify(prefs)
+      });
+      homePrefsCache = {
+        uid,
+        fetchedAt: Date.now(),
+        prefs: clean,
+        hideFavs: typeof hideFavorites === 'boolean' ? hideFavorites : homePrefsCache.hideFavs,
+        promise: null
+      };
+    } catch {}
+  }
+
+  function injectHideFavoritesCheckbox(form) {
+    if (!form) return null;
+    const existing = form.querySelector('#' + HIDE_FAVS_INPUT_ID);
+    if (existing) return existing;
+
+    const wrap = document.createElement('div');
+    wrap.className = 'checkboxContainer checkboxContainer-withDescription';
+    wrap.dataset.jfHideFavsWrap = '1';
+    wrap.innerHTML =
+      '<label class="emby-checkbox-label">' +
+        '<input id="' + HIDE_FAVS_INPUT_ID + '" type="checkbox" is="emby-checkbox" />' +
+        '<span>Hide Favorites in navigation</span>' +
+      '</label>' +
+      '<div class="fieldDescription checkboxFieldDescription">' +
+        'Hides the Favorites link from the top bar and sidebar across your devices.' +
+      '</div>';
+
+    const latestCheckbox = form.querySelector('.chkHidePlayedFromLatest');
+    const latestSection = latestCheckbox?.closest('.verticalSection');
+    if (latestSection) {
+      latestSection.appendChild(wrap);
+    } else {
+      const firstSelectWrap = form.querySelector('#selectHomeSection1')?.closest('.selectContainer');
+      if (firstSelectWrap?.parentNode) {
+        firstSelectWrap.parentNode.insertBefore(wrap, firstSelectWrap);
+      } else {
+        form.appendChild(wrap);
+      }
+    }
+
+    const input = wrap.querySelector('#' + HIDE_FAVS_INPUT_ID);
+    if (input && !input.dataset.jfDiscoverBound) {
+      input.dataset.jfDiscoverBound = '1';
+      input.addEventListener('change', () => {
+        input.dataset.jfDiscoverUserEdited = '1';
+      });
+    }
+    return input;
+  }
+
+  function injectHomePrefsOptions(selects, curatedList) {
+    const options = buildHomeOptionList(curatedList);
+    const sig = options.map((o) => o.value).join('|');
+
+    for (const select of selects) {
+      if (select.dataset.jfDiscoverSig === sig && select.querySelector(`[${HOME_OPTGROUP_ATTR}="1"]`)) {
+        continue;
+      }
+
+      const prevValue = select.value;
+      const existingGroup = select.querySelector(`[${HOME_OPTGROUP_ATTR}="1"]`);
+      if (existingGroup) existingGroup.remove();
+
+      const group = document.createElement('optgroup');
+      group.label = 'Discover';
+      group.setAttribute(HOME_OPTGROUP_ATTR, '1');
+      for (const optDef of options) {
+        const opt = document.createElement('option');
+        opt.value = optDef.value;
+        opt.textContent = optDef.dropdownLabel;
+        group.appendChild(opt);
+      }
+
+      const noneOpt = Array.from(select.children).find(
+        (n) => n.tagName === 'OPTION' && (n.value === 'none' || n.getAttribute('value') === 'none')
+      );
+      if (noneOpt) {
+        select.insertBefore(group, noneOpt);
+      } else {
+        select.appendChild(group);
+      }
+      select.dataset.jfDiscoverSig = sig;
+
+      if (prevValue && select.value !== prevValue) {
+        const hasPrev = Array.from(select.options).some((o) => o.value === prevValue);
+        if (hasPrev) select.value = prevValue;
+      }
+
+      if (!select.dataset.jfDiscoverBound) {
+        select.dataset.jfDiscoverBound = '1';
+        select.addEventListener('change', () => {
+          select.dataset.jfDiscoverUserEdited = '1';
+        });
+      }
+    }
+  }
+
+  function applySavedDiscoverHomePrefs(selects, discoverMap) {
+    for (const select of selects) {
+      if (select.dataset.jfDiscoverUserEdited === '1') continue;
+      const match = /^selectHomeSection(\d+)$/.exec(select.id || '');
+      if (!match) continue;
+      const idx = String(Number(match[1]) - 1);
+      const saved = discoverMap[idx];
+      if (!saved || !saved.startsWith(HOME_VALUE_PREFIX)) continue;
+      const hasOpt = Array.from(select.options).some((o) => o.value === saved);
+      if (hasOpt && select.value !== saved) {
+        select.value = saved;
+      }
+    }
+  }
+
+  let persistTimer = null;
+  let prefsLoadSeq = 0;
+  let prefsReapplyTimers = [];
+
+  function clearPrefsReapplyTimers() {
+    for (const id of prefsReapplyTimers) clearTimeout(id);
+    prefsReapplyTimers = [];
+  }
+
+  function bindHomePrefsForm(selects, targetUid) {
+    const form = selects[0]?.closest('form');
+    if (!form || form.dataset.jfDiscoverSubmitBound) return;
+    form.dataset.jfDiscoverSubmitBound = '1';
+    form.addEventListener('submit', () => {
+      prefsLoadSeq++;
+      clearPrefsReapplyTimers();
+      ensureUpdatePrefsHook();
+      const discoverMap = {};
+      for (let i = 1; i <= 10; i++) {
+        const sel = form.querySelector('#selectHomeSection' + i);
+        if (sel) {
+          const v = sel.value || '';
+          if (v.startsWith(HOME_VALUE_PREFIX)) {
+            discoverMap[String(i - 1)] = v;
+          }
+          delete sel.dataset.jfDiscoverUserEdited;
+        }
+      }
+      const hideFavInput = form.querySelector('#' + HIDE_FAVS_INPUT_ID);
+      const hideFavs = hideFavInput ? Boolean(hideFavInput.checked) : null;
+      if (hideFavInput) delete hideFavInput.dataset.jfDiscoverUserEdited;
+
+      const uid = getPrefsTargetUserId() || targetUid;
+      if (uid) {
+        writeLocalDiscoverMap(uid, discoverMap);
+        if (typeof hideFavs === 'boolean') {
+          writeLocalHideFavs(uid, hideFavs);
+          sharedPrefsState.explicitHideFavsByUid[uid] = hideFavs;
+          const activeUid = getApiClient()?.getCurrentUserId?.() || getBootUserId();
+          if (activeUid === uid) {
+            applyHideFavoritesClass(hideFavs);
+          }
+        }
+        const now = Date.now();
+        sharedPrefsState.discoverMapByUid[uid] = { ...discoverMap };
+        const saveEntry = { savedAt: now, prefs: discoverMap, hideFavs, flushedByHook: false };
+        sharedPrefsState.recentSaveByUid[uid] = saveEntry;
+        recentSavedPrefs = { uid, savedAt: now, prefs: discoverMap, hideFavs };
+        homePrefsCache = { uid: null, fetchedAt: 0, prefs: null, hideFavs: null, promise: null };
+        if (persistTimer) clearTimeout(persistTimer);
+        // Prefer atomic injection via ensureUpdatePrefsHook during Jellyfin's own save;
+        // fall back to direct persistence only if UserSettings skipped updateDisplayPreferences.
+        persistTimer = setTimeout(() => {
+          persistTimer = null;
+          if (!saveEntry.flushedByHook) {
+            persistDiscoverHomeMap(uid, discoverMap, hideFavs);
+          }
+        }, 850);
+      }
+    });
+  }
+
+  async function enhanceHomePrefsPage() {
+    if (!isHomePrefsRoute()) return;
+    const activeRoot = getActiveHomePrefsRoot();
+    if (!activeRoot) return;
+    const selects = Array.from(activeRoot.querySelectorAll('select[id^="selectHomeSection"]'));
+    if (!selects.length) return;
+
+    const myLoadSeq = ++prefsLoadSeq;
+    clearPrefsReapplyTimers();
+    ensureUpdatePrefsHook();
+    const form = selects[0]?.closest('form');
+    const targetUid = getPrefsTargetUserId();
+    const signedInUid = getApiClient()?.getCurrentUserId?.() || null;
+
+    injectHomePrefsOptions(selects, curatedShelves);
+    const hideFavInput = injectHideFavoritesCheckbox(form);
+    bindHomePrefsForm(selects, targetUid);
+    if (targetUid) {
+      applySavedDiscoverHomePrefs(selects, readLocalDiscoverMap(targetUid));
+      if (hideFavInput && hideFavInput.dataset.jfDiscoverUserEdited !== '1') {
+        const localHideFavs = readLocalHideFavs(targetUid);
+        if (localHideFavs !== null) {
+          hideFavInput.checked = localHideFavs;
+        } else if (discoverMetaState.uid === signedInUid && discoverMetaState.data) {
+          hideFavInput.checked = Boolean(discoverMetaState.data.hideFavoritesLink);
+        }
+      }
+    }
+
+    if (!signedInUid) return;
+    try {
+      const [meta, userPrefs] = await Promise.all([
+        ensureDiscoverMeta(signedInUid).catch(() => ({ configured: false, hideFavoritesLink: false, curatedShelves: [] })),
+        targetUid ? fetchUserHomePrefs(targetUid, true) : Promise.resolve({ discoverMap: {}, hideFavorites: null })
+      ]);
+      if (!isHomePrefsRoute()) return;
+      const discoverMap = userPrefs.discoverMap || {};
+      const effectiveHideFavs = resolveEffectiveHideFavorites(userPrefs.hideFavorites, meta);
+      if (targetUid) {
+        writeLocalHideFavs(targetUid, effectiveHideFavs);
+        if (targetUid === signedInUid) {
+          applyHideFavoritesClass(effectiveHideFavs);
+        }
+      }
+      const freshRoot = getActiveHomePrefsRoot();
+      if (!freshRoot) return;
+      const freshSelects = Array.from(freshRoot.querySelectorAll('select[id^="selectHomeSection"]'));
+      if (!freshSelects.length) return;
+      const freshForm = freshSelects[0]?.closest('form');
+      injectHomePrefsOptions(freshSelects, meta.curatedShelves || []);
+      applySavedDiscoverHomePrefs(freshSelects, discoverMap);
+      const freshHideFavInput = injectHideFavoritesCheckbox(freshForm);
+      if (freshHideFavInput && freshHideFavInput.dataset.jfDiscoverUserEdited !== '1') {
+        freshHideFavInput.checked = effectiveHideFavs;
+      }
+      // Jellyfin's async loadData() may set select.value shortly after DOM insert; re-apply after it settles.
+      const reapplyAfterLoad = () => {
+        if (myLoadSeq !== prefsLoadSeq || !isHomePrefsRoute()) return;
+        const r = getActiveHomePrefsRoot();
+        if (!r) return;
+        const laterSelects = Array.from(r.querySelectorAll('select[id^="selectHomeSection"]'));
+        if (laterSelects.length) applySavedDiscoverHomePrefs(laterSelects, discoverMap);
+        const laterHideFavInput = r.querySelector('#' + HIDE_FAVS_INPUT_ID);
+        if (laterHideFavInput && laterHideFavInput.dataset.jfDiscoverUserEdited !== '1') {
+          laterHideFavInput.checked = effectiveHideFavs;
+        }
+      };
+      prefsReapplyTimers.push(setTimeout(reapplyAfterLoad, 250));
+      prefsReapplyTimers.push(setTimeout(reapplyAfterLoad, 750));
+    } catch {}
+  }
+
+  function scheduleHomePrefsSync() {
+    if (homePrefsSyncScheduled || !isHomePrefsRoute()) return;
+    homePrefsSyncScheduled = true;
+    requestAnimationFrame(() => {
+      homePrefsSyncScheduled = false;
+      enhanceHomePrefsPage();
+    });
+  }
+
+  function createHomeSectionHeader(title) {
+    const head = el('div', 'sectionTitleContainer sectionTitleContainer-cards padded-left');
+    const link = document.createElement('a');
+    link.setAttribute('is', 'emby-linkbutton');
+    link.className = 'button-flat button-flat-mini sectionTitleTextButton emby-button';
+    link.href = ROUTE_HASH;
+    link.addEventListener('click', (e) => {
+      e.preventDefault();
+      if (window.location.hash !== ROUTE_HASH) window.location.hash = ROUTE_HASH;
+      else syncRoute();
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    });
+    link.append(el('h2', 'sectionTitle sectionTitle-cards', title));
+    const chev = el('span', 'material-icons chevron_right');
+    chev.setAttribute('aria-hidden', 'true');
+    link.append(chev);
+    head.append(link);
+    return head;
+  }
+
+  function mountHomeDiscoverShelf(targetEl, parsed, curatedList, seq) {
+    targetEl._jfHomeSeq = seq;
+    targetEl.classList.add('verticalSection', 'jf-home-discover');
+    targetEl.classList.remove('hide');
+    targetEl.replaceChildren();
+
+    if (parsed.kind === 'curated') {
+      const shelf = (curatedList || []).find((s) => s.id === parsed.id);
+      const skipped = getHidden();
+      const visible = shelf ? shelf.items.filter((it) => !skipped.has(it.type + ':' + it.id)) : [];
+      if (!shelf || !visible.length) {
+        targetEl.classList.add('hide');
+        return null;
+      }
+
+      const wrap = el('div', 'jf-rail-wrap');
+      const rail = el('div', 'jf-rail');
+      for (const item of visible) rail.append(createCard(item));
+      wrap.append(rail);
+      wireScrollArrows(wrap, rail);
+
+      targetEl.append(createHomeSectionHeader(shelf.title), wrap);
+      return null;
+    }
+
+    const wrap = el('div', 'jf-rail-wrap');
+    const rail = el('div', 'jf-rail');
+    for (let i = 0; i < 7; i++) rail.append(el('div', 'jf-skel'));
+    wrap.append(rail);
+    const updateArrows = wireScrollArrows(wrap, rail);
+    targetEl.append(createHomeSectionHeader(parsed.title), wrap);
+
+    let page = 1;
+    let started = false;
+    const seenIds = new Set();
+
+    const loadPage = async (moreBtn) => {
+      if (moreBtn) {
+        moreBtn.disabled = true;
+        moreBtn.textContent = 'Loading…';
+      }
+      try {
+        const data = await api(
+          'browse?' + new URLSearchParams({ type: parsed.type, shelf: parsed.shelf, page: String(page) })
+        );
+        if (targetEl._jfHomeSeq !== seq || !targetEl.isConnected) return;
+        if (page === 1) rail.replaceChildren();
+        moreBtn?.remove();
+
+        const skipped = getHidden();
+        let added = 0;
+        for (const item of data.items) {
+          const key = item.type + ':' + item.id;
+          if (seenIds.has(key) || skipped.has(key)) continue;
+          seenIds.add(key);
+          rail.append(createCard(item));
+          added++;
+        }
+
+        if (page === 1 && added === 0) {
+          if (data.more) {
+            page++;
+            return loadPage(null);
+          }
+          targetEl.classList.add('hide');
+          return;
+        }
+
+        if (data.more && page < 5) {
+          const btn = el('button', 'jf-more-card', '+ Load more');
+          btn.type = 'button';
+          btn.onclick = () => {
+            page++;
+            loadPage(btn);
+          };
+          rail.append(btn);
+        }
+        requestAnimationFrame(updateArrows);
+      } catch (err) {
+        if (targetEl._jfHomeSeq !== seq || !targetEl.isConnected) return;
+        if (page === 1) {
+          rail.replaceChildren(el('p', 'jf-shelf-msg', err.message));
+        } else if (moreBtn) {
+          moreBtn.disabled = false;
+          moreBtn.textContent = 'Retry';
+        }
+      }
+    };
+
+    targetEl._triggerHomeLoad = () => {
+      if (started) return;
+      started = true;
+      loadPage(null);
+    };
+    return targetEl;
+  }
+
+  function findActiveHomeContainer() {
+    const page = document.querySelector('#indexPage:not(.hide), .homePage:not(.hide)');
+    if (!page) return null;
+    if (page.querySelector('#favoritesTab.is-active, .pageTabContent[data-index="1"].is-active')) {
+      return null;
+    }
+    return (
+      page.querySelector('#homeTab.is-active .homeSectionsContainer') ||
+      page.querySelector('#homeTab:not(.hide) .homeSectionsContainer') ||
+      page.querySelector('.homeSectionsContainer')
+    );
+  }
+
+  function clearHomeDiscoverSlot(slotEl) {
+    slotEl.replaceChildren();
+    slotEl.classList.remove('jf-home-discover');
+    delete slotEl.dataset.jfDiscoverSlot;
+    delete slotEl.dataset.jfDiscoverKey;
+    delete slotEl.dataset.jfDiscoverUid;
+    delete slotEl._triggerHomeLoad;
+    delete slotEl._jfHomeSeq;
+  }
+
+  async function syncHomeDiscoverSections() {
+    if (!isHomeRoute()) return;
+    const client = getApiClient();
+    const uid = client?.getCurrentUserId?.();
+    if (!uid) return;
+    const container = findActiveHomeContainer();
+    if (!container) return;
+
+    account = uid;
+    let meta;
+    let discoverMap;
+    try {
+      [meta, discoverMap] = await Promise.all([
+        ensureDiscoverMeta(uid),
+        fetchDiscoverHomeMap(uid)
+      ]);
+    } catch {
+      return;
+    }
+
+    if (!isHomeRoute() || !container.isConnected) return;
+
+    const activeSlots = [];
+    if (meta.configured) {
+      for (let i = 0; i < 10; i++) {
+        const parsed = parseHomeValue(discoverMap[String(i)]);
+        if (parsed) activeSlots.push({ index: i, parsed });
+      }
+    }
+
+    const isHssActive = Boolean(container.querySelector(':scope > [data-page]'));
+    const hasNativeSlots = !isHssActive && Boolean(container.querySelector(':scope > .section0'));
+
+    if (!hasNativeSlots && !isHssActive) return;
+
+    const toObserve = [];
+
+    if (hasNativeSlots) {
+      // Clean up any fallback HSS nodes if user disabled Home Screen Sections
+      for (const stale of container.querySelectorAll(':scope > [data-jf-discover-hss-slot]')) {
+        stale.remove();
+      }
+      const activeByIndex = new Map(activeSlots.map((s) => [s.index, s.parsed]));
+      for (let i = 0; i < 10; i++) {
+        const slotEl = container.querySelector(':scope > .section' + i);
+        if (!slotEl) continue;
+        const parsed = activeByIndex.get(i);
+        if (!parsed) {
+          if (slotEl.dataset.jfDiscoverSlot === String(i)) {
+            clearHomeDiscoverSlot(slotEl);
+          }
+          continue;
+        }
+        if (
+          slotEl.dataset.jfDiscoverKey === parsed.value &&
+          slotEl.dataset.jfDiscoverUid === uid &&
+          slotEl.childElementCount > 0
+        ) {
+          continue;
+        }
+        const slotSeq = ++homeRenderSeq;
+        slotEl.dataset.jfDiscoverSlot = String(i);
+        slotEl.dataset.jfDiscoverKey = parsed.value;
+        slotEl.dataset.jfDiscoverUid = uid;
+        const dynNode = mountHomeDiscoverShelf(slotEl, parsed, meta.curatedShelves, slotSeq);
+        if (dynNode) toObserve.push(dynNode);
+      }
+    } else if (isHssActive) {
+      // Home Screen Sections (Modular Home) is overriding Jellyfin's native slots:
+      // never overwrite its [data-page] sections; insert our Discover shelves safely alongside them.
+      const desiredMap = new Map(activeSlots.map((s) => [String(s.index), s.parsed]));
+      for (const existing of container.querySelectorAll(':scope > [data-jf-discover-hss-slot]')) {
+        const idxStr = existing.dataset.jfDiscoverHssSlot;
+        const desired = desiredMap.get(idxStr);
+        if (!desired || existing.dataset.jfDiscoverKey !== desired.value || existing.dataset.jfDiscoverUid !== uid) {
+          existing.remove();
+        }
+      }
+      for (const { index, parsed } of activeSlots) {
+        const existing = container.querySelector(`:scope > [data-jf-discover-hss-slot="${index}"]`);
+        if (existing) continue;
+        const slotSeq = ++homeRenderSeq;
+        const wrapper = el('div', 'verticalSection jf-home-discover');
+        wrapper.dataset.jfDiscoverHssSlot = String(index);
+        wrapper.dataset.jfDiscoverSlot = String(index);
+        wrapper.dataset.jfDiscoverKey = parsed.value;
+        wrapper.dataset.jfDiscoverUid = uid;
+        const refNode = container.children[index] || null;
+        container.insertBefore(wrapper, refNode);
+        const dynNode = mountHomeDiscoverShelf(wrapper, parsed, meta.curatedShelves, slotSeq);
+        if (dynNode) toObserve.push(dynNode);
+      }
+    }
+
+    if (toObserve.length) {
+      if (!homeShelfObserver && typeof IntersectionObserver === 'function') {
+        homeShelfObserver = new IntersectionObserver(
+          (entries) => {
+            for (const entry of entries) {
+              if (entry.isIntersecting) {
+                entry.target._triggerHomeLoad?.();
+                homeShelfObserver.unobserve(entry.target);
+              }
+            }
+          },
+          { root: null, rootMargin: '450px 0px' }
+        );
+      }
+      for (let i = 0; i < toObserve.length; i++) {
+        if (i < 3 || !homeShelfObserver) toObserve[i]._triggerHomeLoad?.();
+        else homeShelfObserver.observe(toObserve[i]);
+      }
+    }
+  }
+
+  function scheduleHomeSync() {
+    if (homeSyncScheduled || !isHomeRoute()) return;
+    homeSyncScheduled = true;
+    requestAnimationFrame(() => {
+      homeSyncScheduled = false;
+      syncHomeDiscoverSections();
+    });
+  }
+
+  async function syncEffectiveHideFavorites(uid) {
+    if (!uid) return;
+    ensureUpdatePrefsHook();
+    const [meta, userPrefs] = await Promise.all([
+      ensureDiscoverMeta(uid).catch(() => ({ configured: false, hideFavoritesLink: false, curatedShelves: [] })),
+      fetchUserHomePrefs(uid).catch(() => ({ discoverMap: {}, hideFavorites: readLocalHideFavs(uid) }))
+    ]);
+    const effective = resolveEffectiveHideFavorites(userPrefs.hideFavorites, meta);
+    writeLocalHideFavs(uid, effective);
+    const activeUid = getApiClient()?.getCurrentUserId?.() || getBootUserId();
+    if (activeUid === uid) {
+      applyHideFavoritesClass(effective);
+    }
+  }
+
+  let authPollTimer = null;
+  let authPollCount = 0;
+
+  function scheduleAuthSync() {
+    if (authPollTimer || configLoadedFor || authPollCount >= 40) return;
+    authPollCount++;
+    authPollTimer = setTimeout(() => {
+      authPollTimer = null;
+      syncPublicConfig();
+      if (configLoadedFor) {
+        if (isHomePrefsRoute()) scheduleHomePrefsSync();
+        else if (isHomeRoute()) scheduleHomeSync();
+      } else {
+        scheduleAuthSync();
+      }
+    }, 250);
+  }
+
   async function syncPublicConfig() {
     const client = getApiClient();
     const uid = client?.getCurrentUserId?.();
-    if (!uid || configLoadedFor === uid) return;
+    if (!uid) {
+      if (!getBootUserId()) {
+        configLoadedFor = null;
+        applyHideFavoritesClass(false);
+      }
+      scheduleAuthSync();
+      return;
+    }
+    authPollCount = 0;
+    if (authPollTimer) {
+      clearTimeout(authPollTimer);
+      authPollTimer = null;
+    }
+    if (configLoadedFor === uid) return;
     configLoadedFor = uid;
+    const localVal = readLocalHideFavs(uid);
+    if (localVal !== null) {
+      applyHideFavoritesClass(localVal);
+    }
     try {
-      const cfg = await api('public-config');
-      document.documentElement.classList.toggle('jf-discover-hide-favs', Boolean(cfg.hideFavoritesLink));
+      await syncEffectiveHideFavorites(uid);
     } catch {
-      configLoadedFor = null;
+      if (configLoadedFor === uid) configLoadedFor = null;
     }
   }
 
@@ -869,16 +1960,15 @@
     statusBanner.hidden = false;
     statusBanner.textContent = 'Loading Discover…';
     try {
-      const cfg = await api('public-config');
-      if (!cfg.configured) {
+      const meta = await ensureDiscoverMeta(uid);
+      if (!meta.configured) {
         shelvesWrap.replaceChildren();
         statusBanner.hidden = false;
         statusBanner.textContent =
           'Discover is not configured yet. Open Dashboard → Plugins → Discover and enter your Seerr URL and API key.';
         return;
       }
-      const res = await api('curated').catch(() => ({ shelves: [] }));
-      curatedShelves = Array.isArray(res?.shelves) ? res.shelves : [];
+      curatedShelves = meta.curatedShelves || [];
       renderAll();
     } catch (err) {
       statusBanner.hidden = false;
@@ -889,18 +1979,28 @@
   function closeDiscoverView() {
     if (pageEl) {
       pageEl.hidden = true;
-      if (dialog?.open) dialog.close();
     }
+    if (dialog?.open) dialog.close();
     document.documentElement.classList.remove('jf-discover-active');
     updateNavActiveState();
   }
 
   function syncRoute() {
-    syncPublicConfig();
+    if (manageHomeSections) syncPublicConfig();
     if (isDiscoverRoute()) {
       openDiscoverView();
     } else {
       closeDiscoverView();
+      if (manageHomeSections) {
+        if (isHomePrefsRoute()) {
+          homePrefsCache = { uid: null, fetchedAt: 0, prefs: null, hideFavs: null, promise: null };
+          scheduleHomePrefsSync();
+        } else if (isHomeRoute()) {
+          // Invalidate cached prefs on navigation to Home so freshly saved settings apply immediately.
+          homePrefsCache = { uid: null, fetchedAt: 0, prefs: null, hideFavs: null, promise: null };
+          scheduleHomeSync();
+        }
+      }
     }
   }
 
@@ -960,14 +2060,39 @@
   }
 
   injectStyles();
+  if (manageHomeSections) applyBootHideFavorites();
+  let lastHash = window.location.hash;
+  const checkHashAndSync = () => {
+    const h = window.location.hash;
+    if (h !== lastHash) {
+      lastHash = h;
+      syncRoute();
+    }
+  };
+  for (const fnName of ['pushState', 'replaceState']) {
+    const orig = window.history[fnName];
+    if (typeof orig === 'function') {
+      window.history[fnName] = function (...args) {
+        const ret = orig.apply(this, args);
+        checkHashAndSync();
+        return ret;
+      };
+    }
+  }
   const domObserver = new MutationObserver(() => {
     ensureNavEntries();
-    syncPublicConfig();
+    checkHashAndSync();
+    if (manageHomeSections) {
+      syncPublicConfig();
+      if (isHomePrefsRoute()) scheduleHomePrefsSync();
+      else if (isHomeRoute()) scheduleHomeSync();
+    }
   });
   domObserver.observe(document.documentElement, { childList: true, subtree: true });
 
   window.addEventListener('hashchange', syncRoute);
   window.addEventListener('popstate', syncRoute);
+  if (manageHomeSections) document.addEventListener('viewshow', syncRoute);
   ensureNavEntries();
   syncRoute();
 })();
