@@ -27,10 +27,6 @@ public class PluginConfiguration : BasePluginConfiguration
     /// </summary>
     public bool RequireDigitalRelease { get; set; } = true;
 
-    /// <summary>
-    /// Optional toggle to hide the Home Favorites link in Jellyfin Web.
-    /// </summary>
-    public bool HideFavoritesLink { get; set; } = false;
 
     /// <summary>
     /// Optional path to a local JSON file containing custom curated shelves (e.g. Recommended Movies / Shows).

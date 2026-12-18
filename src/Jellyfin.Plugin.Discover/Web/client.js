@@ -37,14 +37,6 @@
     const style = document.createElement('style');
     style.id = 'jf-discover-plugin-styles';
     style.textContent = `
-      html.jf-discover-hide-favs body:has(#indexPage.homePage:not(.hide)) .headerTabs.sectionTabs .emby-tab-button[data-index="1"],
-      html.jf-discover-hide-favs header.MuiAppBar-root a[href="#/home?tab=1"],
-      html.jf-discover-hide-favs header.MuiAppBar-root a[href*="/favorites"],
-      html.jf-discover-hide-favs .MuiDrawer-paper a[href="#/home?tab=1"],
-      html.jf-discover-hide-favs .MuiDrawer-paper a[href*="/favorites"],
-      html.jf-discover-hide-favs #favoritesTab {
-        display: none !important;
-      }
 
       html.jf-discover-active body {
         overflow: hidden !important;
@@ -422,19 +414,14 @@
   const HOME_VALUE_PREFIX = 'discover:';
   const HOME_OPTGROUP_ATTR = 'data-jf-discover-optgroup';
   const CUSTOM_PREF_KEY = 'discoverHomeSections';
-  const HIDE_FAVS_PREF_KEY = 'jfHideFavorites';
-  const HIDE_FAVS_CLASS = 'jf-discover-hide-favs';
-  const HIDE_FAVS_INPUT_ID = 'jfHideFavorites';
   const NAV_ORDER_PREF_KEY = 'jfDiscoverNavOrder';
   const NAV_ORDER_ITEM_ATTR = 'data-jf-discover-order-item';
   const sharedPrefsState = (window.__jfDiscoverPrefsSync = window.__jfDiscoverPrefsSync || {
     recentSaveByUid: {},
-    explicitHideFavsByUid: {},
     discoverMapByUid: {},
     navOrderByUid: {}
   });
   sharedPrefsState.recentSaveByUid = sharedPrefsState.recentSaveByUid || {};
-  sharedPrefsState.explicitHideFavsByUid = sharedPrefsState.explicitHideFavsByUid || {};
   sharedPrefsState.discoverMapByUid = sharedPrefsState.discoverMapByUid || {};
   sharedPrefsState.navOrderByUid = sharedPrefsState.navOrderByUid || {};
 
@@ -536,8 +523,8 @@
   let homeRenderSeq = 0;
   let configLoadedFor = null;
   let discoverMetaState = { uid: null, promise: null, data: null };
-  let homePrefsCache = { uid: null, fetchedAt: 0, prefs: null, hideFavs: null, promise: null };
-  let recentSavedPrefs = { uid: null, savedAt: 0, prefs: null, hideFavs: null };
+  let homePrefsCache = { uid: null, fetchedAt: 0, prefs: null, promise: null };
+  let recentSavedPrefs = { uid: null, savedAt: 0, prefs: null };
   let homeSyncScheduled = false;
   let homePrefsSyncScheduled = false;
 
@@ -982,7 +969,7 @@
   }
 
   async function ensureDiscoverMeta(uid) {
-    if (!uid) return { configured: false, hideFavoritesLink: false, curatedShelves: [] };
+    if (!uid) return { configured: false, curatedShelves: [] };
     if (discoverMetaState.uid === uid && discoverMetaState.data) {
       return discoverMetaState.data;
     }
@@ -999,7 +986,6 @@
       }
       const data = {
         configured: Boolean(cfg.configured),
-        hideFavoritesLink: Boolean(cfg.hideFavoritesLink),
         curatedShelves: curated
       };
       if (discoverMetaState.uid === uid) {
@@ -1062,56 +1048,6 @@
     } catch {
       return null;
     }
-  }
-
-  function localHideFavsKey(uid) {
-    return 'jf-discover-hide-favs:' + uid;
-  }
-
-  function readLocalHideFavs(uid) {
-    if (!uid) return null;
-    try {
-      const raw = localStorage.getItem(localHideFavsKey(uid));
-      if (raw === 'true') return true;
-      if (raw === 'false') return false;
-    } catch {}
-    return null;
-  }
-
-  function writeLocalHideFavs(uid, hidden) {
-    if (!uid || typeof hidden !== 'boolean') return;
-    try {
-      localStorage.setItem(localHideFavsKey(uid), hidden ? 'true' : 'false');
-    } catch {}
-  }
-
-  function applyHideFavoritesClass(hidden) {
-    document.documentElement.classList.toggle(HIDE_FAVS_CLASS, Boolean(hidden));
-  }
-
-  function applyBootHideFavorites() {
-    const uid = getBootUserId();
-    if (!uid) {
-      applyHideFavoritesClass(false);
-      return;
-    }
-    const localVal = readLocalHideFavs(uid);
-    if (localVal !== null) {
-      applyHideFavoritesClass(localVal);
-    }
-  }
-
-  function parseHideFavsPref(customPrefs) {
-    if (!customPrefs || typeof customPrefs !== 'object') return null;
-    const raw = customPrefs[HIDE_FAVS_PREF_KEY];
-    if (raw === 'true') return true;
-    if (raw === 'false') return false;
-    return null;
-  }
-
-  function resolveEffectiveHideFavorites(userHideFavs, meta) {
-    if (userHideFavs === true || userHideFavs === false) return userHideFavs;
-    return Boolean(meta?.hideFavoritesLink);
   }
 
   function localNavOrderKey(uid) {
@@ -1204,9 +1140,6 @@
             if (recent.prefs && typeof recent.prefs === 'object') {
               applyDiscoverMapToCustomPrefs(obj.CustomPrefs, uid, recent.prefs);
             }
-            if (typeof recent.hideFavs === 'boolean') {
-              obj.CustomPrefs[HIDE_FAVS_PREF_KEY] = recent.hideFavs ? 'true' : 'false';
-            }
             if (parseNavOrderValue(recent.navOrder) !== null) {
               obj.CustomPrefs[NAV_ORDER_PREF_KEY] = String(recent.navOrder);
             }
@@ -1222,13 +1155,6 @@
                   applyDiscoverMapToCustomPrefs(obj.CustomPrefs, uid, localMap);
                 }
               }
-            }
-            if (
-              typeof sharedPrefsState.explicitHideFavsByUid[uid] === 'boolean' &&
-              obj.CustomPrefs[HIDE_FAVS_PREF_KEY] !== 'true' &&
-              obj.CustomPrefs[HIDE_FAVS_PREF_KEY] !== 'false'
-            ) {
-              obj.CustomPrefs[HIDE_FAVS_PREF_KEY] = sharedPrefsState.explicitHideFavsByUid[uid] ? 'true' : 'false';
             }
             if (
               parseNavOrderValue(sharedPrefsState.navOrderByUid[uid]) !== null &&
@@ -1264,12 +1190,11 @@
   }
 
   async function fetchUserHomePrefs(uid, force = false) {
-    if (!uid) return { discoverMap: {}, hideFavorites: null, navOrder: null };
+    if (!uid) return { discoverMap: {}, navOrder: null };
     const sharedRecent = sharedPrefsState.recentSaveByUid[uid];
     if (sharedRecent && Date.now() - sharedRecent.savedAt < 8000) {
       return {
         discoverMap: { ...(sharedRecent.prefs || {}) },
-        hideFavorites: typeof sharedRecent.hideFavs === 'boolean' ? sharedRecent.hideFavs : null,
         navOrder: parseNavOrderValue(sharedRecent.navOrder)
       };
     }
@@ -1280,7 +1205,6 @@
     ) {
       return {
         discoverMap: { ...recentSavedPrefs.prefs },
-        hideFavorites: typeof recentSavedPrefs.hideFavs === 'boolean' ? recentSavedPrefs.hideFavs : null,
         navOrder: parseNavOrderValue(recentSavedPrefs.navOrder)
       };
     }
@@ -1292,7 +1216,6 @@
     ) {
       return {
         discoverMap: { ...homePrefsCache.prefs },
-        hideFavorites: homePrefsCache.hideFavs,
         navOrder: parseNavOrderValue(homePrefsCache.navOrder)
       };
     }
@@ -1304,7 +1227,6 @@
     ) {
       return {
         discoverMap: { ...homePrefsCache.prefs },
-        hideFavorites: homePrefsCache.hideFavs,
         navOrder: parseNavOrderValue(homePrefsCache.navOrder)
       };
     }
@@ -1314,15 +1236,13 @@
 
     const client = getApiClient();
     const localMap = readLocalDiscoverMap(uid);
-    const localHideFavs = readLocalHideFavs(uid);
     const localNavOrder = readLocalNavOrder(uid);
     if (!client || !client.accessToken?.()) {
-      return { discoverMap: localMap, hideFavorites: localHideFavs, navOrder: localNavOrder };
+      return { discoverMap: localMap, navOrder: localNavOrder };
     }
 
     const promise = (async () => {
       let resolved = localMap;
-      let resolvedHideFavs = localHideFavs;
       let resolvedNavOrder = localNavOrder;
       let fetchedOk = false;
       try {
@@ -1348,11 +1268,6 @@
             writeLocalDiscoverMap(uid, resolved);
             sharedPrefsState.discoverMapByUid[uid] = { ...resolved };
           }
-          const fromServerHide = parseHideFavsPref(data?.CustomPrefs);
-          resolvedHideFavs = fromServerHide;
-          if (fromServerHide !== null) {
-            sharedPrefsState.explicitHideFavsByUid[uid] = fromServerHide;
-          }
           const fromServerNavOrder = parseNavOrderPref(data?.CustomPrefs);
           if (fromServerNavOrder !== null) {
             resolvedNavOrder = fromServerNavOrder;
@@ -1367,14 +1282,13 @@
         uid: fetchedOk ? uid : null,
         fetchedAt: fetchedOk ? Date.now() : 0,
         prefs: fetchedOk ? resolved : null,
-        hideFavs: fetchedOk ? resolvedHideFavs : null,
         navOrder: fetchedOk ? resolvedNavOrder : null,
         promise: null
       };
-      return { discoverMap: { ...resolved }, hideFavorites: resolvedHideFavs, navOrder: resolvedNavOrder };
+      return { discoverMap: { ...resolved }, navOrder: resolvedNavOrder };
     })();
 
-    homePrefsCache = { uid, fetchedAt: 0, prefs: homePrefsCache.prefs, hideFavs: homePrefsCache.hideFavs, navOrder: homePrefsCache.navOrder, promise };
+    homePrefsCache = { uid, fetchedAt: 0, prefs: homePrefsCache.prefs, navOrder: homePrefsCache.navOrder, promise };
     return promise;
   }
 
@@ -1383,7 +1297,7 @@
     return res.discoverMap;
   }
 
-  async function persistDiscoverHomeMap(uid, discoverMap, hideFavorites, navOrder) {
+  async function persistDiscoverHomeMap(uid, discoverMap, navOrder) {
     const client = getApiClient();
     if (!uid || !client || !client.accessToken?.()) return;
     try {
@@ -1417,9 +1331,6 @@
       }
       prefs.CustomPrefs[CUSTOM_PREF_KEY] = JSON.stringify(clean);
       sharedPrefsState.discoverMapByUid[uid] = { ...clean };
-      if (typeof hideFavorites === 'boolean') {
-        prefs.CustomPrefs[HIDE_FAVS_PREF_KEY] = hideFavorites ? 'true' : 'false';
-      }
       const cleanNavOrder = parseNavOrderValue(navOrder);
       if (cleanNavOrder !== null) {
         prefs.CustomPrefs[NAV_ORDER_PREF_KEY] = String(cleanNavOrder);
@@ -1439,51 +1350,10 @@
         uid,
         fetchedAt: Date.now(),
         prefs: clean,
-        hideFavs: typeof hideFavorites === 'boolean' ? hideFavorites : homePrefsCache.hideFavs,
         navOrder: cleanNavOrder !== null ? cleanNavOrder : homePrefsCache.navOrder,
         promise: null
       };
     } catch {}
-  }
-
-  function injectHideFavoritesCheckbox(form) {
-    if (!form) return null;
-    const existing = form.querySelector('#' + HIDE_FAVS_INPUT_ID);
-    if (existing) return existing;
-
-    const wrap = document.createElement('div');
-    wrap.className = 'checkboxContainer checkboxContainer-withDescription';
-    wrap.dataset.jfHideFavsWrap = '1';
-    wrap.innerHTML =
-      '<label class="emby-checkbox-label">' +
-        '<input id="' + HIDE_FAVS_INPUT_ID + '" type="checkbox" is="emby-checkbox" />' +
-        '<span>Hide Favorites in navigation</span>' +
-      '</label>' +
-      '<div class="fieldDescription checkboxFieldDescription">' +
-        'Hides the Favorites link from the top bar and sidebar across your devices.' +
-      '</div>';
-
-    const latestCheckbox = form.querySelector('.chkHidePlayedFromLatest');
-    const latestSection = latestCheckbox?.closest('.verticalSection');
-    if (latestSection) {
-      latestSection.appendChild(wrap);
-    } else {
-      const firstSelectWrap = form.querySelector('#selectHomeSection1')?.closest('.selectContainer');
-      if (firstSelectWrap?.parentNode) {
-        firstSelectWrap.parentNode.insertBefore(wrap, firstSelectWrap);
-      } else {
-        form.appendChild(wrap);
-      }
-    }
-
-    const input = wrap.querySelector('#' + HIDE_FAVS_INPUT_ID);
-    if (input && !input.dataset.jfDiscoverBound) {
-      input.dataset.jfDiscoverBound = '1';
-      input.addEventListener('change', () => {
-        input.dataset.jfDiscoverUserEdited = '1';
-      });
-    }
-    return input;
   }
 
   function injectDiscoverLibraryOrderItem(root, savedNavOrder) {
@@ -1636,10 +1506,6 @@
           delete sel.dataset.jfDiscoverUserEdited;
         }
       }
-      const hideFavInput = form.querySelector('#' + HIDE_FAVS_INPUT_ID);
-      const hideFavs = hideFavInput ? Boolean(hideFavInput.checked) : null;
-      if (hideFavInput) delete hideFavInput.dataset.jfDiscoverUserEdited;
-
       const orderList = form.querySelector('.viewOrderList');
       const orderRow = orderList?.querySelector(`[${NAV_ORDER_ITEM_ATTR}="1"]`);
       let navOrder = null;
@@ -1653,13 +1519,6 @@
       if (uid) {
         writeLocalDiscoverMap(uid, discoverMap);
         const activeUid = getApiClient()?.getCurrentUserId?.() || getBootUserId();
-        if (typeof hideFavs === 'boolean') {
-          writeLocalHideFavs(uid, hideFavs);
-          sharedPrefsState.explicitHideFavsByUid[uid] = hideFavs;
-          if (activeUid === uid) {
-            applyHideFavoritesClass(hideFavs);
-          }
-        }
         if (navOrder !== null) {
           writeLocalNavOrder(uid, navOrder);
           sharedPrefsState.navOrderByUid[uid] = navOrder;
@@ -1669,17 +1528,17 @@
         }
         const now = Date.now();
         sharedPrefsState.discoverMapByUid[uid] = { ...discoverMap };
-        const saveEntry = { savedAt: now, prefs: discoverMap, hideFavs, navOrder, flushedByHook: false };
+        const saveEntry = { savedAt: now, prefs: discoverMap, navOrder, flushedByHook: false };
         sharedPrefsState.recentSaveByUid[uid] = saveEntry;
-        recentSavedPrefs = { uid, savedAt: now, prefs: discoverMap, hideFavs, navOrder };
-        homePrefsCache = { uid: null, fetchedAt: 0, prefs: null, hideFavs: null, navOrder: null, promise: null };
+        recentSavedPrefs = { uid, savedAt: now, prefs: discoverMap, navOrder };
+        homePrefsCache = { uid: null, fetchedAt: 0, prefs: null, navOrder: null, promise: null };
         if (persistTimer) clearTimeout(persistTimer);
         // Prefer atomic injection via ensureUpdatePrefsHook during Jellyfin's own save;
         // fall back to direct persistence only if UserSettings skipped updateDisplayPreferences.
         persistTimer = setTimeout(() => {
           persistTimer = null;
           if (!saveEntry.flushedByHook) {
-            persistDiscoverHomeMap(uid, discoverMap, hideFavs, navOrder);
+            persistDiscoverHomeMap(uid, discoverMap, navOrder);
           }
         }, 850);
       }
@@ -1701,36 +1560,24 @@
     const signedInUid = getApiClient()?.getCurrentUserId?.() || null;
 
     injectHomePrefsOptions(selects, curatedShelves);
-    const hideFavInput = injectHideFavoritesCheckbox(form);
     injectDiscoverLibraryOrderItem(activeRoot, targetUid ? readLocalNavOrder(targetUid) : null);
     bindHomePrefsForm(selects, targetUid);
     if (targetUid) {
       applySavedDiscoverHomePrefs(selects, readLocalDiscoverMap(targetUid));
-      if (hideFavInput && hideFavInput.dataset.jfDiscoverUserEdited !== '1') {
-        const localHideFavs = readLocalHideFavs(targetUid);
-        if (localHideFavs !== null) {
-          hideFavInput.checked = localHideFavs;
-        } else if (discoverMetaState.uid === signedInUid && discoverMetaState.data) {
-          hideFavInput.checked = Boolean(discoverMetaState.data.hideFavoritesLink);
-        }
-      }
     }
 
     if (!signedInUid) return;
     try {
       const [meta, userPrefs] = await Promise.all([
-        ensureDiscoverMeta(signedInUid).catch(() => ({ configured: false, hideFavoritesLink: false, curatedShelves: [] })),
-        targetUid ? fetchUserHomePrefs(targetUid, true) : Promise.resolve({ discoverMap: {}, hideFavorites: null })
+        ensureDiscoverMeta(signedInUid).catch(() => ({ configured: false, curatedShelves: [] })),
+        targetUid ? fetchUserHomePrefs(targetUid, true) : Promise.resolve({ discoverMap: {}, navOrder: null })
       ]);
       if (!isHomePrefsRoute()) return;
       const discoverMap = userPrefs.discoverMap || {};
-      const effectiveHideFavs = resolveEffectiveHideFavorites(userPrefs.hideFavorites, meta);
       const resolvedNavOrder = parseNavOrderValue(userPrefs.navOrder) ?? (targetUid ? readLocalNavOrder(targetUid) : null);
       if (targetUid) {
-        writeLocalHideFavs(targetUid, effectiveHideFavs);
         if (resolvedNavOrder !== null) writeLocalNavOrder(targetUid, resolvedNavOrder);
         if (targetUid === signedInUid) {
-          applyHideFavoritesClass(effectiveHideFavs);
           ensureNavEntries();
         }
       }
@@ -1741,10 +1588,6 @@
       const freshForm = freshSelects[0]?.closest('form');
       injectHomePrefsOptions(freshSelects, meta.curatedShelves || []);
       applySavedDiscoverHomePrefs(freshSelects, discoverMap);
-      const freshHideFavInput = injectHideFavoritesCheckbox(freshForm);
-      if (freshHideFavInput && freshHideFavInput.dataset.jfDiscoverUserEdited !== '1') {
-        freshHideFavInput.checked = effectiveHideFavs;
-      }
       injectDiscoverLibraryOrderItem(freshRoot, resolvedNavOrder);
       // Jellyfin's async loadData() may set select.value / .viewOrderList shortly after DOM insert; re-apply after it settles.
       const reapplyAfterLoad = () => {
@@ -1753,10 +1596,6 @@
         if (!r) return;
         const laterSelects = Array.from(r.querySelectorAll('select[id^="selectHomeSection"]'));
         if (laterSelects.length) applySavedDiscoverHomePrefs(laterSelects, discoverMap);
-        const laterHideFavInput = r.querySelector('#' + HIDE_FAVS_INPUT_ID);
-        if (laterHideFavInput && laterHideFavInput.dataset.jfDiscoverUserEdited !== '1') {
-          laterHideFavInput.checked = effectiveHideFavs;
-        }
         injectDiscoverLibraryOrderItem(r, resolvedNavOrder);
       };
       prefsReapplyTimers.push(setTimeout(reapplyAfterLoad, 250));
@@ -2037,20 +1876,6 @@
     });
   }
 
-  async function syncEffectiveHideFavorites(uid) {
-    if (!uid) return;
-    ensureUpdatePrefsHook();
-    const [meta, userPrefs] = await Promise.all([
-      ensureDiscoverMeta(uid).catch(() => ({ configured: false, hideFavoritesLink: false, curatedShelves: [] })),
-      fetchUserHomePrefs(uid).catch(() => ({ discoverMap: {}, hideFavorites: readLocalHideFavs(uid) }))
-    ]);
-    const effective = resolveEffectiveHideFavorites(userPrefs.hideFavorites, meta);
-    writeLocalHideFavs(uid, effective);
-    const activeUid = getApiClient()?.getCurrentUserId?.() || getBootUserId();
-    if (activeUid === uid) {
-      applyHideFavoritesClass(effective);
-    }
-  }
 
   let authPollTimer = null;
   let authPollCount = 0;
@@ -2076,7 +1901,6 @@
     if (!uid) {
       if (!getBootUserId()) {
         configLoadedFor = null;
-        applyHideFavoritesClass(false);
       }
       scheduleAuthSync();
       return;
@@ -2088,12 +1912,11 @@
     }
     if (configLoadedFor === uid) return;
     configLoadedFor = uid;
-    const localVal = readLocalHideFavs(uid);
-    if (localVal !== null) {
-      applyHideFavoritesClass(localVal);
-    }
     try {
-      await syncEffectiveHideFavorites(uid);
+      await Promise.all([
+        ensureDiscoverMeta(uid).catch(() => ({ configured: false, curatedShelves: [] })),
+        fetchUserHomePrefs(uid).catch(() => ({ discoverMap: {}, navOrder: null }))
+      ]);
     } catch {
       if (configLoadedFor === uid) configLoadedFor = null;
     }
@@ -2166,11 +1989,11 @@
       closeDiscoverView();
       if (manageHomeSections) {
         if (isHomePrefsRoute()) {
-          homePrefsCache = { uid: null, fetchedAt: 0, prefs: null, hideFavs: null, promise: null };
+          homePrefsCache = { uid: null, fetchedAt: 0, prefs: null, promise: null };
           scheduleHomePrefsSync();
         } else if (isHomeRoute()) {
           // Invalidate cached prefs on navigation to Home so freshly saved settings apply immediately.
-          homePrefsCache = { uid: null, fetchedAt: 0, prefs: null, hideFavs: null, promise: null };
+          homePrefsCache = { uid: null, fetchedAt: 0, prefs: null, promise: null };
           scheduleHomeSync();
         }
       }
@@ -2268,7 +2091,6 @@
   }
 
   injectStyles();
-  if (manageHomeSections) applyBootHideFavorites();
   let lastHash = window.location.hash;
   const checkHashAndSync = () => {
     const h = window.location.hash;

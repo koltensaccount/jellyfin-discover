@@ -54,14 +54,6 @@
             <div class="fieldDescription checkboxFieldDescription">Filters out movies still exclusively in theaters.</div>
           </div>
 
-          <div class="checkboxContainer checkboxContainer-withDescription">
-            <label class="emby-checkbox-label">
-              <input id="HideFavoritesLink" name="HideFavoritesLink" type="checkbox" is="emby-checkbox" />
-              <span>Hide Home Favorites tab in Jellyfin Web</span>
-            </label>
-            <div class="fieldDescription checkboxFieldDescription">Hides the Favorites link from the Home header and sidebar.</div>
-          </div>
-
           <div class="inputContainer">
             <label class="inputLabel inputLabelUnfocused" for="CuratedFilePath">Curated Shelves JSON File (Optional)</label>
             <input id="CuratedFilePath" name="CuratedFilePath" type="text" is="emby-input" placeholder="/config/discover-curated.json" />
@@ -97,7 +89,6 @@
             page.querySelector('#SeerrApiKey').value = cfg.SeerrApiKey || '';
             page.querySelector('#ReleaseRegion').value = cfg.ReleaseRegion || 'ANY';
             page.querySelector('#RequireDigitalRelease').checked = cfg.RequireDigitalRelease !== false;
-            page.querySelector('#HideFavoritesLink').checked = !!cfg.HideFavoritesLink;
             page.querySelector('#CuratedFilePath').value = cfg.CuratedFilePath || '';
             page.querySelector('#DisableScriptInjectionMiddleware').checked = !!cfg.DisableScriptInjectionMiddleware;
             Dashboard.hideLoadingMsg();
@@ -158,7 +149,6 @@
             cfg.SeerrApiKey = page.querySelector('#SeerrApiKey').value.trim();
             cfg.ReleaseRegion = page.querySelector('#ReleaseRegion').value.trim() || 'ANY';
             cfg.RequireDigitalRelease = page.querySelector('#RequireDigitalRelease').checked;
-            cfg.HideFavoritesLink = page.querySelector('#HideFavoritesLink').checked;
             cfg.CuratedFilePath = page.querySelector('#CuratedFilePath').value.trim();
             cfg.DisableScriptInjectionMiddleware = page.querySelector('#DisableScriptInjectionMiddleware').checked;
             return ApiClient.updatePluginConfiguration(pluginId, cfg);

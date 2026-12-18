@@ -58,8 +58,7 @@ public sealed class DiscoverController : ControllerBase
                          !string.IsNullOrWhiteSpace(cfg.SeerrApiKey);
         return Ok(new
         {
-            configured,
-            hideFavoritesLink = cfg?.HideFavoritesLink ?? false
+            configured
         });
     }
 
