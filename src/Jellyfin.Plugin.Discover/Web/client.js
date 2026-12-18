@@ -425,14 +425,18 @@
   const HIDE_FAVS_PREF_KEY = 'jfHideFavorites';
   const HIDE_FAVS_CLASS = 'jf-discover-hide-favs';
   const HIDE_FAVS_INPUT_ID = 'jfHideFavorites';
+  const NAV_ORDER_PREF_KEY = 'jfDiscoverNavOrder';
+  const NAV_ORDER_ITEM_ATTR = 'data-jf-discover-order-item';
   const sharedPrefsState = (window.__jfDiscoverPrefsSync = window.__jfDiscoverPrefsSync || {
     recentSaveByUid: {},
     explicitHideFavsByUid: {},
-    discoverMapByUid: {}
+    discoverMapByUid: {},
+    navOrderByUid: {}
   });
   sharedPrefsState.recentSaveByUid = sharedPrefsState.recentSaveByUid || {};
   sharedPrefsState.explicitHideFavsByUid = sharedPrefsState.explicitHideFavsByUid || {};
   sharedPrefsState.discoverMapByUid = sharedPrefsState.discoverMapByUid || {};
+  sharedPrefsState.navOrderByUid = sharedPrefsState.navOrderByUid || {};
 
   function isDiscoverRoute() {
     const h = (window.location.hash || '').toLowerCase();
@@ -1110,6 +1114,51 @@
     return Boolean(meta?.hideFavoritesLink);
   }
 
+  function localNavOrderKey(uid) {
+    return uid + '-' + NAV_ORDER_PREF_KEY;
+  }
+
+  function parseNavOrderValue(raw) {
+    if (typeof raw === 'number' && Number.isInteger(raw) && raw >= 0) return raw;
+    if (typeof raw === 'string' && /^\d+$/.test(raw.trim())) {
+      const n = Number(raw.trim());
+      if (Number.isInteger(n) && n >= 0) return n;
+    }
+    return null;
+  }
+
+  function readLocalNavOrder(uid) {
+    if (!uid) return null;
+    try {
+      return parseNavOrderValue(localStorage.getItem(localNavOrderKey(uid)));
+    } catch {}
+    return null;
+  }
+
+  function writeLocalNavOrder(uid, order) {
+    const clean = parseNavOrderValue(order);
+    if (!uid || clean === null) return;
+    try {
+      localStorage.setItem(localNavOrderKey(uid), String(clean));
+    } catch {}
+  }
+
+  function parseNavOrderPref(customPrefs) {
+    if (!customPrefs || typeof customPrefs !== 'object') return null;
+    return parseNavOrderValue(customPrefs[NAV_ORDER_PREF_KEY]);
+  }
+
+  function getEffectiveNavOrder() {
+    const uid = getApiClient()?.getCurrentUserId?.() || getBootUserId();
+    if (uid) {
+      const mem = parseNavOrderValue(sharedPrefsState.navOrderByUid[uid]);
+      if (mem !== null) return mem;
+      const local = readLocalNavOrder(uid);
+      if (local !== null) return local;
+    }
+    return 0;
+  }
+
   function normalizeDiscoverPayloadMap(rawMap) {
     const clean = {};
     if (!rawMap || typeof rawMap !== 'object') return clean;
@@ -1158,6 +1207,9 @@
             if (typeof recent.hideFavs === 'boolean') {
               obj.CustomPrefs[HIDE_FAVS_PREF_KEY] = recent.hideFavs ? 'true' : 'false';
             }
+            if (parseNavOrderValue(recent.navOrder) !== null) {
+              obj.CustomPrefs[NAV_ORDER_PREF_KEY] = String(recent.navOrder);
+            }
             recent.flushedByHook = true;
           } else {
             if (typeof obj.CustomPrefs[CUSTOM_PREF_KEY] !== 'string') {
@@ -1177,6 +1229,12 @@
               obj.CustomPrefs[HIDE_FAVS_PREF_KEY] !== 'false'
             ) {
               obj.CustomPrefs[HIDE_FAVS_PREF_KEY] = sharedPrefsState.explicitHideFavsByUid[uid] ? 'true' : 'false';
+            }
+            if (
+              parseNavOrderValue(sharedPrefsState.navOrderByUid[uid]) !== null &&
+              parseNavOrderValue(obj.CustomPrefs[NAV_ORDER_PREF_KEY]) === null
+            ) {
+              obj.CustomPrefs[NAV_ORDER_PREF_KEY] = String(sharedPrefsState.navOrderByUid[uid]);
             }
           }
         }
@@ -1206,12 +1264,13 @@
   }
 
   async function fetchUserHomePrefs(uid, force = false) {
-    if (!uid) return { discoverMap: {}, hideFavorites: null };
+    if (!uid) return { discoverMap: {}, hideFavorites: null, navOrder: null };
     const sharedRecent = sharedPrefsState.recentSaveByUid[uid];
     if (sharedRecent && Date.now() - sharedRecent.savedAt < 8000) {
       return {
         discoverMap: { ...(sharedRecent.prefs || {}) },
-        hideFavorites: typeof sharedRecent.hideFavs === 'boolean' ? sharedRecent.hideFavs : null
+        hideFavorites: typeof sharedRecent.hideFavs === 'boolean' ? sharedRecent.hideFavs : null,
+        navOrder: parseNavOrderValue(sharedRecent.navOrder)
       };
     }
     if (
@@ -1221,7 +1280,8 @@
     ) {
       return {
         discoverMap: { ...recentSavedPrefs.prefs },
-        hideFavorites: typeof recentSavedPrefs.hideFavs === 'boolean' ? recentSavedPrefs.hideFavs : null
+        hideFavorites: typeof recentSavedPrefs.hideFavs === 'boolean' ? recentSavedPrefs.hideFavs : null,
+        navOrder: parseNavOrderValue(recentSavedPrefs.navOrder)
       };
     }
     if (
@@ -1232,7 +1292,8 @@
     ) {
       return {
         discoverMap: { ...homePrefsCache.prefs },
-        hideFavorites: homePrefsCache.hideFavs
+        hideFavorites: homePrefsCache.hideFavs,
+        navOrder: parseNavOrderValue(homePrefsCache.navOrder)
       };
     }
     if (
@@ -1243,7 +1304,8 @@
     ) {
       return {
         discoverMap: { ...homePrefsCache.prefs },
-        hideFavorites: homePrefsCache.hideFavs
+        hideFavorites: homePrefsCache.hideFavs,
+        navOrder: parseNavOrderValue(homePrefsCache.navOrder)
       };
     }
     if (homePrefsCache.uid === uid && homePrefsCache.promise) {
@@ -1253,13 +1315,15 @@
     const client = getApiClient();
     const localMap = readLocalDiscoverMap(uid);
     const localHideFavs = readLocalHideFavs(uid);
+    const localNavOrder = readLocalNavOrder(uid);
     if (!client || !client.accessToken?.()) {
-      return { discoverMap: localMap, hideFavorites: localHideFavs };
+      return { discoverMap: localMap, hideFavorites: localHideFavs, navOrder: localNavOrder };
     }
 
     const promise = (async () => {
       let resolved = localMap;
       let resolvedHideFavs = localHideFavs;
+      let resolvedNavOrder = localNavOrder;
       let fetchedOk = false;
       try {
         const token = client.accessToken();
@@ -1289,6 +1353,14 @@
           if (fromServerHide !== null) {
             sharedPrefsState.explicitHideFavsByUid[uid] = fromServerHide;
           }
+          const fromServerNavOrder = parseNavOrderPref(data?.CustomPrefs);
+          if (fromServerNavOrder !== null) {
+            resolvedNavOrder = fromServerNavOrder;
+            writeLocalNavOrder(uid, fromServerNavOrder);
+            sharedPrefsState.navOrderByUid[uid] = fromServerNavOrder;
+            const activeUid = getApiClient()?.getCurrentUserId?.() || getBootUserId();
+            if (activeUid === uid) ensureNavEntries();
+          }
         }
       } catch {}
       homePrefsCache = {
@@ -1296,12 +1368,13 @@
         fetchedAt: fetchedOk ? Date.now() : 0,
         prefs: fetchedOk ? resolved : null,
         hideFavs: fetchedOk ? resolvedHideFavs : null,
+        navOrder: fetchedOk ? resolvedNavOrder : null,
         promise: null
       };
-      return { discoverMap: { ...resolved }, hideFavorites: resolvedHideFavs };
+      return { discoverMap: { ...resolved }, hideFavorites: resolvedHideFavs, navOrder: resolvedNavOrder };
     })();
 
-    homePrefsCache = { uid, fetchedAt: 0, prefs: homePrefsCache.prefs, hideFavs: homePrefsCache.hideFavs, promise };
+    homePrefsCache = { uid, fetchedAt: 0, prefs: homePrefsCache.prefs, hideFavs: homePrefsCache.hideFavs, navOrder: homePrefsCache.navOrder, promise };
     return promise;
   }
 
@@ -1310,7 +1383,7 @@
     return res.discoverMap;
   }
 
-  async function persistDiscoverHomeMap(uid, discoverMap, hideFavorites) {
+  async function persistDiscoverHomeMap(uid, discoverMap, hideFavorites, navOrder) {
     const client = getApiClient();
     if (!uid || !client || !client.accessToken?.()) return;
     try {
@@ -1347,6 +1420,11 @@
       if (typeof hideFavorites === 'boolean') {
         prefs.CustomPrefs[HIDE_FAVS_PREF_KEY] = hideFavorites ? 'true' : 'false';
       }
+      const cleanNavOrder = parseNavOrderValue(navOrder);
+      if (cleanNavOrder !== null) {
+        prefs.CustomPrefs[NAV_ORDER_PREF_KEY] = String(cleanNavOrder);
+        sharedPrefsState.navOrderByUid[uid] = cleanNavOrder;
+      }
 
       await fetch(url, {
         method: 'POST',
@@ -1362,6 +1440,7 @@
         fetchedAt: Date.now(),
         prefs: clean,
         hideFavs: typeof hideFavorites === 'boolean' ? hideFavorites : homePrefsCache.hideFavs,
+        navOrder: cleanNavOrder !== null ? cleanNavOrder : homePrefsCache.navOrder,
         promise: null
       };
     } catch {}
@@ -1405,6 +1484,66 @@
       });
     }
     return input;
+  }
+
+  function injectDiscoverLibraryOrderItem(root, savedNavOrder) {
+    if (!root) return null;
+    const list = root.querySelector('.viewOrderList');
+    if (!list) return null;
+    const nativeItems = Array.from(list.querySelectorAll('.viewItem'));
+    if (!nativeItems.length) return null;
+
+    if (!list.dataset.jfDiscoverOrderBound) {
+      list.dataset.jfDiscoverOrderBound = '1';
+      list.addEventListener('click', (e) => {
+        const upBtn = e.target?.closest?.('.btnViewItemUp');
+        const downBtn = e.target?.closest?.('.btnViewItemDown');
+        if (!upBtn && !downBtn) return;
+        const discoverRow = e.target?.closest?.(`[${NAV_ORDER_ITEM_ATTR}="1"]`);
+        if (discoverRow && discoverRow.parentNode === list) {
+          e.preventDefault();
+          e.stopPropagation();
+          if (upBtn && discoverRow.previousElementSibling) {
+            list.insertBefore(discoverRow, discoverRow.previousElementSibling);
+          } else if (downBtn && discoverRow.nextElementSibling) {
+            list.insertBefore(discoverRow.nextElementSibling, discoverRow);
+          }
+          list.dataset.jfDiscoverNavOrderEdited = '1';
+          return;
+        }
+        // Native .viewItem moved via Jellyfin's handler; preserve Discover's new relative position until Save
+        if (list.querySelector(`[${NAV_ORDER_ITEM_ATTR}="1"]`)) {
+          list.dataset.jfDiscoverNavOrderEdited = '1';
+        }
+      }, true);
+    }
+
+    let row = list.querySelector(`[${NAV_ORDER_ITEM_ATTR}="1"]`);
+    if (!row) {
+      row = document.createElement('div');
+      // Intentionally omit .viewItem so Jellyfin's native OrderedViews save ignores this synthetic row
+      row.className = 'listItem jf-discover-view-item';
+      row.setAttribute(NAV_ORDER_ITEM_ATTR, '1');
+      row.innerHTML =
+        '<span class="material-icons listItemIcon explore" aria-hidden="true"></span>' +
+        '<div class="listItemBody"><div>Discover</div></div>' +
+        '<button type="button" is="paper-icon-button-light" class="btnViewItemUp btnViewItemMove autoSize" title="Up">' +
+          '<span class="material-icons keyboard_arrow_up" aria-hidden="true"></span>' +
+        '</button>' +
+        '<button type="button" is="paper-icon-button-light" class="btnViewItemDown btnViewItemMove autoSize" title="Down">' +
+          '<span class="material-icons keyboard_arrow_down" aria-hidden="true"></span>' +
+        '</button>';
+    }
+
+    if (list.dataset.jfDiscoverNavOrderEdited !== '1') {
+      const targetIdx = parseNavOrderValue(savedNavOrder);
+      const clampedIdx = targetIdx === null ? 0 : Math.min(targetIdx, nativeItems.length);
+      const refNode = nativeItems[clampedIdx] || null;
+      if (row.parentNode !== list || row.nextElementSibling !== refNode) {
+        list.insertBefore(row, refNode);
+      }
+    }
+    return row;
   }
 
   function injectHomePrefsOptions(selects, curatedList) {
@@ -1501,30 +1640,46 @@
       const hideFavs = hideFavInput ? Boolean(hideFavInput.checked) : null;
       if (hideFavInput) delete hideFavInput.dataset.jfDiscoverUserEdited;
 
+      const orderList = form.querySelector('.viewOrderList');
+      const orderRow = orderList?.querySelector(`[${NAV_ORDER_ITEM_ATTR}="1"]`);
+      let navOrder = null;
+      if (orderList && orderRow) {
+        const idx = Array.from(orderList.children).indexOf(orderRow);
+        if (idx >= 0) navOrder = idx;
+        delete orderList.dataset.jfDiscoverNavOrderEdited;
+      }
+
       const uid = getPrefsTargetUserId() || targetUid;
       if (uid) {
         writeLocalDiscoverMap(uid, discoverMap);
+        const activeUid = getApiClient()?.getCurrentUserId?.() || getBootUserId();
         if (typeof hideFavs === 'boolean') {
           writeLocalHideFavs(uid, hideFavs);
           sharedPrefsState.explicitHideFavsByUid[uid] = hideFavs;
-          const activeUid = getApiClient()?.getCurrentUserId?.() || getBootUserId();
           if (activeUid === uid) {
             applyHideFavoritesClass(hideFavs);
           }
         }
+        if (navOrder !== null) {
+          writeLocalNavOrder(uid, navOrder);
+          sharedPrefsState.navOrderByUid[uid] = navOrder;
+          if (activeUid === uid) {
+            ensureNavEntries();
+          }
+        }
         const now = Date.now();
         sharedPrefsState.discoverMapByUid[uid] = { ...discoverMap };
-        const saveEntry = { savedAt: now, prefs: discoverMap, hideFavs, flushedByHook: false };
+        const saveEntry = { savedAt: now, prefs: discoverMap, hideFavs, navOrder, flushedByHook: false };
         sharedPrefsState.recentSaveByUid[uid] = saveEntry;
-        recentSavedPrefs = { uid, savedAt: now, prefs: discoverMap, hideFavs };
-        homePrefsCache = { uid: null, fetchedAt: 0, prefs: null, hideFavs: null, promise: null };
+        recentSavedPrefs = { uid, savedAt: now, prefs: discoverMap, hideFavs, navOrder };
+        homePrefsCache = { uid: null, fetchedAt: 0, prefs: null, hideFavs: null, navOrder: null, promise: null };
         if (persistTimer) clearTimeout(persistTimer);
         // Prefer atomic injection via ensureUpdatePrefsHook during Jellyfin's own save;
         // fall back to direct persistence only if UserSettings skipped updateDisplayPreferences.
         persistTimer = setTimeout(() => {
           persistTimer = null;
           if (!saveEntry.flushedByHook) {
-            persistDiscoverHomeMap(uid, discoverMap, hideFavs);
+            persistDiscoverHomeMap(uid, discoverMap, hideFavs, navOrder);
           }
         }, 850);
       }
@@ -1547,6 +1702,7 @@
 
     injectHomePrefsOptions(selects, curatedShelves);
     const hideFavInput = injectHideFavoritesCheckbox(form);
+    injectDiscoverLibraryOrderItem(activeRoot, targetUid ? readLocalNavOrder(targetUid) : null);
     bindHomePrefsForm(selects, targetUid);
     if (targetUid) {
       applySavedDiscoverHomePrefs(selects, readLocalDiscoverMap(targetUid));
@@ -1569,10 +1725,13 @@
       if (!isHomePrefsRoute()) return;
       const discoverMap = userPrefs.discoverMap || {};
       const effectiveHideFavs = resolveEffectiveHideFavorites(userPrefs.hideFavorites, meta);
+      const resolvedNavOrder = parseNavOrderValue(userPrefs.navOrder) ?? (targetUid ? readLocalNavOrder(targetUid) : null);
       if (targetUid) {
         writeLocalHideFavs(targetUid, effectiveHideFavs);
+        if (resolvedNavOrder !== null) writeLocalNavOrder(targetUid, resolvedNavOrder);
         if (targetUid === signedInUid) {
           applyHideFavoritesClass(effectiveHideFavs);
+          ensureNavEntries();
         }
       }
       const freshRoot = getActiveHomePrefsRoot();
@@ -1586,7 +1745,8 @@
       if (freshHideFavInput && freshHideFavInput.dataset.jfDiscoverUserEdited !== '1') {
         freshHideFavInput.checked = effectiveHideFavs;
       }
-      // Jellyfin's async loadData() may set select.value shortly after DOM insert; re-apply after it settles.
+      injectDiscoverLibraryOrderItem(freshRoot, resolvedNavOrder);
+      // Jellyfin's async loadData() may set select.value / .viewOrderList shortly after DOM insert; re-apply after it settles.
       const reapplyAfterLoad = () => {
         if (myLoadSeq !== prefsLoadSeq || !isHomePrefsRoute()) return;
         const r = getActiveHomePrefsRoot();
@@ -1597,6 +1757,7 @@
         if (laterHideFavInput && laterHideFavInput.dataset.jfDiscoverUserEdited !== '1') {
           laterHideFavInput.checked = effectiveHideFavs;
         }
+        injectDiscoverLibraryOrderItem(r, resolvedNavOrder);
       };
       prefsReapplyTimers.push(setTimeout(reapplyAfterLoad, 250));
       prefsReapplyTimers.push(setTimeout(reapplyAfterLoad, 750));
@@ -2015,31 +2176,65 @@
     }
   }
 
+  function positionDiscoverInMuiBar(muiBar, link) {
+    if (!muiBar || !link) return;
+    const directBtns = Array.from(muiBar.children).filter(
+      (n) => (n.tagName === 'A' || n.tagName === 'BUTTON') && !n.hasAttribute(NAV_ATTR)
+    );
+    // Index 0 is the server brand / Home link; library links follow it (excluding Favorites)
+    const libLinks = directBtns.slice(1).filter((n) => {
+      const href = (n.getAttribute('href') || '').toLowerCase();
+      return href !== '#/home?tab=1' && !href.includes('/favorites');
+    });
+    const desiredIdx = getEffectiveNavOrder();
+    if (!libLinks.length) {
+      if (link.parentNode !== muiBar) muiBar.appendChild(link);
+      return;
+    }
+    const clampedIdx = Math.min(Math.max(0, desiredIdx), libLinks.length);
+    if (clampedIdx < libLinks.length) {
+      const ref = libLinks[clampedIdx];
+      if (link.parentNode !== muiBar || link.nextElementSibling !== ref) {
+        muiBar.insertBefore(link, ref);
+      }
+    } else {
+      const afterLast = libLinks[libLinks.length - 1].nextElementSibling;
+      if (link.parentNode !== muiBar || link.nextElementSibling !== afterLast) {
+        muiBar.insertBefore(link, afterLast);
+      }
+    }
+  }
+
   function ensureNavEntries() {
     // 1. Jellyfin 12 modern MUI top bar
     const muiBar = document.querySelector('header.MuiAppBar-root .MuiToolbar-root .MuiStack-root:first-of-type');
-    if (muiBar && !muiBar.querySelector(`[${NAV_ATTR}]`)) {
-      // Avoid duplicating if Custom Tabs already created a Discover link
-      const existing = Array.from(muiBar.querySelectorAll('a, button')).find(
-        (n) => n.textContent?.trim().toLowerCase() === 'discover'
-      );
-      if (!existing) {
-        const template = muiBar.querySelector('a.MuiButton-root:not(:first-child)') || muiBar.querySelector('a.MuiButton-root');
-        if (template) {
-          const link = template.cloneNode(false);
-          link.setAttribute(NAV_ATTR, 'mui');
-          link.setAttribute('href', ROUTE_HASH);
-          link.classList.remove('MuiButton-colorPrimary');
-          link.removeAttribute('aria-current');
-          link.textContent = 'Discover';
-          link.addEventListener('click', (e) => {
-            e.preventDefault();
-            if (window.location.hash !== ROUTE_HASH) window.location.hash = ROUTE_HASH;
-            else syncRoute();
-          });
-          muiBar.appendChild(link);
-          updateNavActiveState();
+    if (muiBar) {
+      let link = muiBar.querySelector(`[${NAV_ATTR}]`);
+      if (!link) {
+        // Avoid duplicating if Custom Tabs already created a Discover link
+        const existing = Array.from(muiBar.querySelectorAll('a, button')).find(
+          (n) => n.textContent?.trim().toLowerCase() === 'discover'
+        );
+        if (!existing) {
+          const template = muiBar.querySelector('a.MuiButton-root:not(:first-child)') || muiBar.querySelector('a.MuiButton-root');
+          if (template) {
+            link = template.cloneNode(false);
+            link.setAttribute(NAV_ATTR, 'mui');
+            link.setAttribute('href', ROUTE_HASH);
+            link.classList.remove('MuiButton-colorPrimary');
+            link.removeAttribute('aria-current');
+            link.textContent = 'Discover';
+            link.addEventListener('click', (e) => {
+              e.preventDefault();
+              if (window.location.hash !== ROUTE_HASH) window.location.hash = ROUTE_HASH;
+              else syncRoute();
+            });
+            positionDiscoverInMuiBar(muiBar, link);
+            updateNavActiveState();
+          }
         }
+      } else {
+        positionDiscoverInMuiBar(muiBar, link);
       }
     }
 
