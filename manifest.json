@@ -2,50 +2,51 @@
   {
     "guid": "d7e4b2c1-9a3f-48d6-b512-7c9f3a6e4108",
     "name": "Discover",
-    "description": "Scrollable anti-slop Discover page for Jellyfin Web powered by Seerr, with strict TMDB digital-release verification and TV season selection.",
-    "overview": "1-click Discover page for Jellyfin Web powered by Seerr (no extra containers, reverse proxy routes, or helper plugins).",
+    "description": "Seerr-backed Discover page for Jellyfin Web with watch-history recommendations, digital-release verification, and TV season selection.",
+    "overview": "Discover page, watch-history recommendations, and home screen shelves for Jellyfin Web powered by Seerr.",
     "owner": "koltensaccount",
     "category": "General",
+    "imageUrl": "https://raw.githubusercontent.com/koltensaccount/jellyfin-discover/main/docs/artwork/discover-banner.png",
     "versions": [
       {
-        "version": "2.0.0.0",
-        "changelog": "Release 2.0.0.0",
+        "version": "2.0.1.0",
+        "changelog": "Release 2.0.1.0",
         "targetAbi": "12.4.0.0",
-        "sourceUrl": "https://github.com/koltensaccount/jellyfin-discover/releases/download/v2.0.0/jellyfin-discover-2.0.0.0-jf12.4.0.zip",
-        "checksum": "5d9e409e3e76d4c2978df6e39b79ad22",
-        "timestamp": "2026-12-18T05:24:45Z"
+        "sourceUrl": "https://github.com/koltensaccount/jellyfin-discover/releases/download/v2.0.1/jellyfin-discover-2.0.1.0-jf12.4.0.zip",
+        "checksum": "df630e96b2687f98bf4583bb53b3f60b",
+        "timestamp": "2026-12-18T05:44:57Z"
       },
       {
-        "version": "2.0.0.0",
-        "changelog": "Release 2.0.0.0",
+        "version": "2.0.1.0",
+        "changelog": "Release 2.0.1.0",
         "targetAbi": "12.3.0.0",
-        "sourceUrl": "https://github.com/koltensaccount/jellyfin-discover/releases/download/v2.0.0/jellyfin-discover-2.0.0.0-jf12.3.0.zip",
-        "checksum": "808647a2536e3fc17a9c45bcce210515",
-        "timestamp": "2026-12-18T05:24:45Z"
+        "sourceUrl": "https://github.com/koltensaccount/jellyfin-discover/releases/download/v2.0.1/jellyfin-discover-2.0.1.0-jf12.3.0.zip",
+        "checksum": "da03ab0496c055dc2bca4517798b4fa0",
+        "timestamp": "2026-12-18T05:44:57Z"
       },
       {
-        "version": "2.0.0.0",
-        "changelog": "Release 2.0.0.0",
+        "version": "2.0.1.0",
+        "changelog": "Release 2.0.1.0",
         "targetAbi": "12.2.0.0",
-        "sourceUrl": "https://github.com/koltensaccount/jellyfin-discover/releases/download/v2.0.0/jellyfin-discover-2.0.0.0-jf12.2.0.zip",
-        "checksum": "aede9fce9916fc90333247a9ea1d9a10",
-        "timestamp": "2026-12-18T05:24:45Z"
+        "sourceUrl": "https://github.com/koltensaccount/jellyfin-discover/releases/download/v2.0.1/jellyfin-discover-2.0.1.0-jf12.2.0.zip",
+        "checksum": "abdca1663bb9ba7148829b8d1ebb7e1c",
+        "timestamp": "2026-12-18T05:44:57Z"
       },
       {
-        "version": "2.0.0.0",
-        "changelog": "Release 2.0.0.0",
+        "version": "2.0.1.0",
+        "changelog": "Release 2.0.1.0",
         "targetAbi": "12.1.0.0",
-        "sourceUrl": "https://github.com/koltensaccount/jellyfin-discover/releases/download/v2.0.0/jellyfin-discover-2.0.0.0-jf12.1.0.zip",
-        "checksum": "26d78fed46edd8032e289dd03c465809",
-        "timestamp": "2026-12-18T05:24:45Z"
+        "sourceUrl": "https://github.com/koltensaccount/jellyfin-discover/releases/download/v2.0.1/jellyfin-discover-2.0.1.0-jf12.1.0.zip",
+        "checksum": "393b3b36a97389b9a7e32afccbd40fa1",
+        "timestamp": "2026-12-18T05:44:57Z"
       },
       {
-        "version": "2.0.0.0",
-        "changelog": "Release 2.0.0.0",
+        "version": "2.0.1.0",
+        "changelog": "Release 2.0.1.0",
         "targetAbi": "12.0.0.0",
-        "sourceUrl": "https://github.com/koltensaccount/jellyfin-discover/releases/download/v2.0.0/jellyfin-discover-2.0.0.0-jf12.0.0.zip",
-        "checksum": "1621855b333d8eb747784ef392987b70",
-        "timestamp": "2026-12-18T05:24:45Z"
+        "sourceUrl": "https://github.com/koltensaccount/jellyfin-discover/releases/download/v2.0.1/jellyfin-discover-2.0.1.0-jf12.0.0.zip",
+        "checksum": "dc691c5381614dada82b518203a5fdf1",
+        "timestamp": "2026-12-18T05:44:57Z"
       }
     ]
   }
