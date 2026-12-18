@@ -1,0 +1,52 @@
+[
+  {
+    "guid": "d7e4b2c1-9a3f-48d6-b512-7c9f3a6e4108",
+    "name": "Discover",
+    "description": "Scrollable anti-slop Discover page for Jellyfin Web powered by Seerr, with strict TMDB digital-release verification and TV season selection.",
+    "overview": "1-click Discover page for Jellyfin Web powered by Seerr (no extra containers, reverse proxy routes, or helper plugins).",
+    "owner": "koltensaccount",
+    "category": "General",
+    "versions": [
+      {
+        "version": "1.0.0.0",
+        "changelog": "Release 1.0.0.0",
+        "targetAbi": "12.4.0.0",
+        "sourceUrl": "https://github.com/koltensaccount/jellyfin-discover/releases/download/v1.0.0/jellyfin-discover-1.0.0.0-jf12.4.0.zip",
+        "checksum": "d0f83a625e7c72a842d98bd094db4cf0",
+        "timestamp": "2026-12-18T01:19:01Z"
+      },
+      {
+        "version": "1.0.0.0",
+        "changelog": "Release 1.0.0.0",
+        "targetAbi": "12.3.0.0",
+        "sourceUrl": "https://github.com/koltensaccount/jellyfin-discover/releases/download/v1.0.0/jellyfin-discover-1.0.0.0-jf12.3.0.zip",
+        "checksum": "ab3636a3df86ee88871a23fa9a36349d",
+        "timestamp": "2026-12-18T01:19:01Z"
+      },
+      {
+        "version": "1.0.0.0",
+        "changelog": "Release 1.0.0.0",
+        "targetAbi": "12.2.0.0",
+        "sourceUrl": "https://github.com/koltensaccount/jellyfin-discover/releases/download/v1.0.0/jellyfin-discover-1.0.0.0-jf12.2.0.zip",
+        "checksum": "81be3226d86ed5d7fd4fbae0578e1ea9",
+        "timestamp": "2026-12-18T01:19:01Z"
+      },
+      {
+        "version": "1.0.0.0",
+        "changelog": "Release 1.0.0.0",
+        "targetAbi": "12.1.0.0",
+        "sourceUrl": "https://github.com/koltensaccount/jellyfin-discover/releases/download/v1.0.0/jellyfin-discover-1.0.0.0-jf12.1.0.zip",
+        "checksum": "1d2cb70efcc3c501b12207f7d9283a70",
+        "timestamp": "2026-12-18T01:19:01Z"
+      },
+      {
+        "version": "1.0.0.0",
+        "changelog": "Release 1.0.0.0",
+        "targetAbi": "12.0.0.0",
+        "sourceUrl": "https://github.com/koltensaccount/jellyfin-discover/releases/download/v1.0.0/jellyfin-discover-1.0.0.0-jf12.0.0.zip",
+        "checksum": "4427f4c29606908bd21d677dd409a6d3",
+        "timestamp": "2026-12-18T01:19:01Z"
+      }
+    ]
+  }
+]
