@@ -2,6 +2,20 @@
 
 A Jellyfin plugin that adds a Seerr-backed Discover page, optional home screen shelves, and navigation controls to Jellyfin Web.
 
+## Screenshots
+
+### Discover page
+
+![Discover page with movie and TV shelves](./docs/screenshots/discover-page.png)
+
+### TV season request dialog
+
+![TV request modal with aired season checkboxes](./docs/screenshots/discover-modal.png)
+
+### Native Library Order integration
+
+![User Profile Home settings showing Discover inside Library Order](./docs/screenshots/home-settings.png)
+
 ## What it does
 
 - Adds a scrollable Discover page (`#/discover`) with movie and TV shelves (Top Rated, Hidden Gems, New Releases, Classics, and genres).
