@@ -9,6 +9,10 @@
   const NAV_ATTR = 'data-jf-discover-nav';
 
   const SHELF_PLAN = [
+    { type: 'movie', shelf: 'recommended', title: 'Recommended Movies' },
+    { type: 'tv', shelf: 'recommended', title: 'Recommended Shows' },
+    { type: 'movie', shelf: 'trending', title: 'Trending Movies' },
+    { type: 'tv', shelf: 'trending', title: 'Trending Shows' },
     { type: 'movie', shelf: 'acclaimed', title: 'Top Rated Movies' },
     { type: 'tv', shelf: 'acclaimed', title: 'Top Rated Shows' },
     { type: 'movie', shelf: 'recent', title: 'New Releases' },
@@ -500,8 +504,10 @@
   function parseHomeValue(val) {
     if (!val || typeof val !== 'string' || !val.startsWith(HOME_VALUE_PREFIX)) return null;
     if (val.startsWith(HOME_VALUE_PREFIX + 'curated:')) {
-      const id = val.slice((HOME_VALUE_PREFIX + 'curated:').length);
-      return id ? { kind: 'curated', id, value: val } : null;
+      const id = val.slice((HOME_VALUE_PREFIX + 'curated:').length).toLowerCase();
+      const targetType = id.includes('show') || id.includes('tv') ? 'tv' : 'movie';
+      const def = SHELF_PLAN.find((d) => d.type === targetType && d.shelf === 'recommended');
+      return def ? { kind: 'dynamic', type: def.type, shelf: def.shelf, title: def.title, value: HOME_VALUE_PREFIX + def.type + ':' + def.shelf } : null;
     }
     const parts = val.slice(HOME_VALUE_PREFIX.length).split(':');
     if (parts.length !== 2) return null;
@@ -979,11 +985,7 @@
     discoverMetaState = { uid, data: null, promise: null };
     const promise = (async () => {
       const cfg = await api('public-config');
-      let curated = [];
-      if (cfg.configured) {
-        const res = await api('curated').catch(() => ({ shelves: [] }));
-        curated = Array.isArray(res?.shelves) ? res.shelves : [];
-      }
+      const curated = [];
       const data = {
         configured: Boolean(cfg.configured),
         curatedShelves: curated

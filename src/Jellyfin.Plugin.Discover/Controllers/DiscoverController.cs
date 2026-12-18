@@ -62,19 +62,6 @@ public sealed class DiscoverController : ControllerBase
         });
     }
 
-    [HttpGet("curated")]
-    [Authorize]
-    public IActionResult GetCurated()
-    {
-        if (!TryGetAuthenticatedUserId(out _))
-        {
-            return Unauthorized(new { message = "Sign in to Jellyfin." });
-        }
-
-        var shelves = ShelfCatalog.LoadCuratedShelves(Plugin.Instance?.Configuration.CuratedFilePath);
-        return Ok(new { shelves });
-    }
-
     [HttpGet("browse")]
     [Authorize]
     public async Task<IActionResult> Browse(

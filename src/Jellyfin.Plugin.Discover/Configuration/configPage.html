@@ -14,7 +14,7 @@
           </div>
 
           <p class="fieldDescription" style="margin-bottom:1.5em;">
-            Connect Jellyfin directly to Seerr for a scrollable, quality-filtered Discover page with strict digital-release checks and TV season selection.
+            Connect Jellyfin directly to Seerr for a scrollable Discover page with personalized recommendations, digital-release checks, and TV season selection.
             No extra containers, reverse-proxy routes, or helper plugins required.
           </p>
 
@@ -43,21 +43,37 @@
           <div class="inputContainer">
             <label class="inputLabel inputLabelUnfocused" for="ReleaseRegion">Digital Release Region</label>
             <input id="ReleaseRegion" name="ReleaseRegion" type="text" is="emby-input" placeholder="ANY" />
-            <div class="fieldDescription">Use <code>ANY</code> for worldwide digital releases, or a 2-letter ISO country code such as <code>US</code> or <code>GB</code>.</div>
+            <div class="fieldDescription">Use <code>ANY</code> for worldwide digital release verification, or a 2-letter ISO code like <code>US</code> or <code>GB</code>.</div>
           </div>
 
           <div class="checkboxContainer checkboxContainer-withDescription">
             <label class="emby-checkbox-label">
               <input id="RequireDigitalRelease" name="RequireDigitalRelease" type="checkbox" is="emby-checkbox" />
-              <span>Require verified digital release (TMDB type 4) for movies</span>
+              <span>Require verified digital release for movies</span>
             </label>
-            <div class="fieldDescription checkboxFieldDescription">Filters out movies still exclusively in theaters.</div>
+            <div class="fieldDescription checkboxFieldDescription">Hides movies that are still in theaters or disc-only without a TMDB digital release (type 4) on or before today.</div>
           </div>
 
-          <div class="inputContainer">
-            <label class="inputLabel inputLabelUnfocused" for="CuratedFilePath">Curated Shelves JSON File (Optional)</label>
-            <input id="CuratedFilePath" name="CuratedFilePath" type="text" is="emby-input" placeholder="/config/discover-curated.json" />
-            <div class="fieldDescription">Optional server-side path to a JSON file defining custom top shelves (leave blank for standard Discover shelves).</div>
+          <div class="checkboxContainer checkboxContainer-withDescription">
+            <label class="emby-checkbox-label">
+              <input id="EnableRatingFilter" name="EnableRatingFilter" type="checkbox" is="emby-checkbox" />
+              <span>Enable rating and vote count filter</span>
+            </label>
+            <div class="fieldDescription checkboxFieldDescription">Off by default. Turn on to enforce minimum TMDB rating and vote count floors across Discover shelves.</div>
+          </div>
+
+          <div id="RatingFilterFields" style="padding-left:1.5em; margin-bottom:1.25em;">
+            <div class="inputContainer">
+              <label class="inputLabel inputLabelUnfocused" for="MinRating">Minimum TMDB Rating (0 to 10)</label>
+              <input id="MinRating" name="MinRating" type="number" step="0.1" min="0" max="10" is="emby-input" placeholder="7.0" />
+              <div class="fieldDescription">Only show titles with at least this TMDB rating when the filter is enabled.</div>
+            </div>
+
+            <div class="inputContainer">
+              <label class="inputLabel inputLabelUnfocused" for="MinVoteCount">Minimum TMDB Vote Count</label>
+              <input id="MinVoteCount" name="MinVoteCount" type="number" step="10" min="0" is="emby-input" placeholder="200" />
+              <div class="fieldDescription">Only show titles with at least this many TMDB votes when the filter is enabled.</div>
+            </div>
           </div>
 
           <div class="checkboxContainer checkboxContainer-withDescription">
@@ -82,6 +98,16 @@
         var pluginId = 'd7e4b2c1-9a3f-48d6-b512-7c9f3a6e4108';
         var page = document.getElementById('DiscoverConfigPage');
 
+        function syncRatingFieldsVisibility() {
+          var enabled = page.querySelector('#EnableRatingFilter').checked;
+          var wrap = page.querySelector('#RatingFilterFields');
+          wrap.style.opacity = enabled ? '1' : '0.45';
+          page.querySelector('#MinRating').disabled = !enabled;
+          page.querySelector('#MinVoteCount').disabled = !enabled;
+        }
+
+        page.querySelector('#EnableRatingFilter').addEventListener('change', syncRatingFieldsVisibility);
+
         page.addEventListener('pageshow', function () {
           Dashboard.showLoadingMsg();
           ApiClient.getPluginConfiguration(pluginId).then(function (cfg) {
@@ -89,8 +115,11 @@
             page.querySelector('#SeerrApiKey').value = cfg.SeerrApiKey || '';
             page.querySelector('#ReleaseRegion').value = cfg.ReleaseRegion || 'ANY';
             page.querySelector('#RequireDigitalRelease').checked = cfg.RequireDigitalRelease !== false;
-            page.querySelector('#CuratedFilePath').value = cfg.CuratedFilePath || '';
+            page.querySelector('#EnableRatingFilter').checked = !!cfg.EnableRatingFilter;
+            page.querySelector('#MinRating').value = (cfg.MinRating !== undefined && cfg.MinRating !== null) ? cfg.MinRating : 7.0;
+            page.querySelector('#MinVoteCount').value = (cfg.MinVoteCount !== undefined && cfg.MinVoteCount !== null) ? cfg.MinVoteCount : 200;
             page.querySelector('#DisableScriptInjectionMiddleware').checked = !!cfg.DisableScriptInjectionMiddleware;
+            syncRatingFieldsVisibility();
             Dashboard.hideLoadingMsg();
           });
         });
@@ -149,7 +178,11 @@
             cfg.SeerrApiKey = page.querySelector('#SeerrApiKey').value.trim();
             cfg.ReleaseRegion = page.querySelector('#ReleaseRegion').value.trim() || 'ANY';
             cfg.RequireDigitalRelease = page.querySelector('#RequireDigitalRelease').checked;
-            cfg.CuratedFilePath = page.querySelector('#CuratedFilePath').value.trim();
+            cfg.EnableRatingFilter = page.querySelector('#EnableRatingFilter').checked;
+            var mr = parseFloat(page.querySelector('#MinRating').value);
+            cfg.MinRating = Number.isFinite(mr) ? Math.max(0, Math.min(10, mr)) : 7.0;
+            var mv = parseInt(page.querySelector('#MinVoteCount').value, 10);
+            cfg.MinVoteCount = Number.isFinite(mv) ? Math.max(0, mv) : 200;
             cfg.DisableScriptInjectionMiddleware = page.querySelector('#DisableScriptInjectionMiddleware').checked;
             return ApiClient.updatePluginConfiguration(pluginId, cfg);
           }).then(function (res) {

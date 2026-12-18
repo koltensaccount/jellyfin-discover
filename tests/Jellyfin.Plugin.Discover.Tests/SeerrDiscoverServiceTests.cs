@@ -264,12 +264,101 @@ public class SeerrDiscoverServiceTests
         Assert.Contains("\"ok\":true", diagJson);
         Assert.Contains("\"message\":\"ok\"", diagJson);
         Assert.Contains("\"checks\":[{\"name\":\"Server\",\"status\":\"ok\",\"detail\":\"good\"}]", diagJson);
+    }
 
-        var curatedJson = System.Text.Json.JsonSerializer.Serialize(
-            new CuratedShelfDto("rec", "Recommended Movies", [new CuratedItemDto(1, "movie", "Heat", "1995", 8.0, "/p.jpg", "/b.jpg", "desc")]),
-            jellyfinOpts);
-        Assert.Contains("\"title\":\"Recommended Movies\"", curatedJson);
-        Assert.Contains("\"items\":[{\"id\":1,\"type\":\"movie\",\"title\":\"Heat\"", curatedJson);
+    [Fact]
+    public void BuildSeerrDiscoverPath_RatingFilterOffByDefault_AndAppliesConfiguredFloorsWhenEnabled()
+    {
+        var today = new DateOnly(2026, 12, 17);
+        var defaultCfg = new PluginConfiguration();
+        var defaultUrl = ShelfCatalog.BuildSeerrDiscoverPath("movie", "trending", 1, today, defaultCfg);
+        Assert.DoesNotContain("voteAverageGte=", defaultUrl);
+        Assert.DoesNotContain("voteCountGte=", defaultUrl);
+
+        var strictCfg = new PluginConfiguration
+        {
+            EnableRatingFilter = true,
+            MinRating = 7.4,
+            MinVoteCount = 350
+        };
+        var strictUrl = ShelfCatalog.BuildSeerrDiscoverPath("movie", "trending", 1, today, strictCfg);
+        Assert.Contains("voteAverageGte=7.4", strictUrl);
+        Assert.Contains("voteCountGte=350", strictUrl);
+    }
+
+    [Fact]
+    public async Task BrowseAsync_Recommended_MergesSeedsExcludesLibraryAndRanksOverlapFirst()
+    {
+        var jfGuid = Guid.Parse("a1b2c3d4-e5f6-4789-abcd-ef0123456789");
+        var handler = new StubHttpMessageHandler((req, _) =>
+        {
+            var path = req.RequestUri!.PathAndQuery;
+            if (path.StartsWith("/api/v1/user/jellyfin/"))
+                return Task.FromResult(JsonResp(HttpStatusCode.OK, $"{{\"id\": 7, \"jellyfinUserId\": \"{jfGuid:N}\"}}"));
+            if (path.StartsWith("/api/v1/tv/10/recommendations"))
+                return Task.FromResult(JsonResp(HttpStatusCode.OK, "{\"totalPages\": 2, \"results\": [" +
+                    "{\"id\": 101, \"name\": \"Already In Library\", \"firstAirDate\": \"2020-01-01\", \"voteAverage\": 9.0, \"voteCount\": 500, \"posterPath\": \"/a.jpg\"}," +
+                    "{\"id\": 202, \"name\": \"Overlap Show\", \"firstAirDate\": \"2021-01-01\", \"voteAverage\": 7.9, \"voteCount\": 300, \"posterPath\": \"/b.jpg\"}," +
+                    "{\"id\": 303, \"name\": \"Single Seed Show\", \"firstAirDate\": \"2022-01-01\", \"voteAverage\": 8.5, \"voteCount\": 400, \"posterPath\": \"/c.jpg\"}" +
+                    "]}"));
+            if (path.StartsWith("/api/v1/tv/20/recommendations"))
+                return Task.FromResult(JsonResp(HttpStatusCode.OK, "{\"totalPages\": 2, \"results\": [" +
+                    "{\"id\": 202, \"name\": \"Overlap Show\", \"firstAirDate\": \"2021-01-01\", \"voteAverage\": 7.9, \"voteCount\": 300, \"posterPath\": \"/b.jpg\"}" +
+                    "]}"));
+            return Task.FromResult(JsonResp(HttpStatusCode.NotFound, "{}"));
+        });
+
+        var cfg = new PluginConfiguration { SeerrUrl = "http://127.0.0.1:5055", SeerrApiKey = "k", RequireDigitalRelease = false };
+        var svc = new SeerrDiscoverService(
+            new StubFactory(new HttpClient(handler)),
+            new ReleaseMetadataCache(),
+            NullLogger<SeerrDiscoverService>.Instance,
+            () => cfg,
+            () => new DateTimeOffset(2026, 12, 17, 0, 0, 0, TimeSpan.Zero),
+            4,
+            (_, _) => (new[] { 10, 20 }, new HashSet<int> { 10, 20, 101 }));
+
+        var res = await svc.BrowseAsync(jfGuid, "tv", "recommended", 1, CancellationToken.None);
+        Assert.Equal(2, res.Items.Count);
+        Assert.Equal(202, res.Items[0].Id);
+        Assert.Equal(303, res.Items[1].Id);
+        Assert.DoesNotContain(res.Items, x => x.Id == 101);
+    }
+
+    [Fact]
+    public async Task BrowseAsync_Recommended_FallsBackToTrendingWhenNoSeeds()
+    {
+        var jfGuid = Guid.Parse("a1b2c3d4-e5f6-4789-abcd-ef0123456789");
+        var hitDiscover = false;
+        var handler = new StubHttpMessageHandler((req, _) =>
+        {
+            var path = req.RequestUri!.PathAndQuery;
+            if (path.StartsWith("/api/v1/user/jellyfin/"))
+                return Task.FromResult(JsonResp(HttpStatusCode.OK, $"{{\"id\": 7, \"jellyfinUserId\": \"{jfGuid:N}\"}}"));
+            if (path.StartsWith("/api/v1/discover/tv"))
+            {
+                hitDiscover = true;
+                return Task.FromResult(JsonResp(HttpStatusCode.OK, "{\"totalPages\": 1, \"results\": [" +
+                    "{\"id\": 555, \"mediaType\": \"tv\", \"name\": \"Trending Show\", \"firstAirDate\": \"2023-01-01\", \"voteAverage\": 8.1, \"voteCount\": 250, \"posterPath\": \"/t.jpg\"}" +
+                    "]}"));
+            }
+            return Task.FromResult(JsonResp(HttpStatusCode.NotFound, "{}"));
+        });
+
+        var cfg = new PluginConfiguration { SeerrUrl = "http://127.0.0.1:5055", SeerrApiKey = "k", RequireDigitalRelease = false };
+        var svc = new SeerrDiscoverService(
+            new StubFactory(new HttpClient(handler)),
+            new ReleaseMetadataCache(),
+            NullLogger<SeerrDiscoverService>.Instance,
+            () => cfg,
+            () => new DateTimeOffset(2026, 12, 17, 0, 0, 0, TimeSpan.Zero),
+            4,
+            null);
+
+        var res = await svc.BrowseAsync(jfGuid, "tv", "recommended", 1, CancellationToken.None);
+        Assert.True(hitDiscover);
+        Assert.Single(res.Items);
+        Assert.Equal(555, res.Items[0].Id);
     }
 }
 

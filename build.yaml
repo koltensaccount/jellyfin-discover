@@ -1,6 +1,6 @@
 name: "Discover"
 guid: "d7e4b2c1-9a3f-48d6-b512-7c9f3a6e4108"
-version: "1.3.0.0"
+version: "2.0.0.0"
 targetAbi: "12.4.0.0"
 framework: "net10.0"
 overview: "Scrollable anti-slop Discover page for Jellyfin Web powered by Seerr, with strict digital-release filtering and TV season selection."
@@ -12,4 +12,4 @@ owner: "koltensaccount"
 category: "General"
 artifacts:
   - "Jellyfin.Plugin.Discover.dll"
-changelog: "Remove unrelated Hide Favorites option (moved to refined-jellyfin) so Discover focuses strictly on Seerr discovery."
+changelog: "Generalized Discover: automatic personalized Recommended Movies & Shows from Jellyfin watch history/favorites via Seerr, Trending shelves, opt-in configurable rating/vote floors, and removal of hardcoded curated JSON."

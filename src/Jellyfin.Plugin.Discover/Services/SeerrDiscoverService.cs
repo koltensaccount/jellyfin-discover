@@ -9,7 +9,11 @@ using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
+using Jellyfin.Data.Enums;
 using Jellyfin.Plugin.Discover.Configuration;
+using MediaBrowser.Controller.Entities;
+using MediaBrowser.Controller.Library;
+using MediaBrowser.Model.Entities;
 using Microsoft.Extensions.Logging;
 
 namespace Jellyfin.Plugin.Discover.Services;
@@ -70,6 +74,7 @@ public sealed partial class SeerrDiscoverService
     private readonly Func<DateTimeOffset> _utcNow;
     private readonly SemaphoreSlim _detailSemaphore;
     private readonly Func<PluginConfiguration> _configProvider;
+    private readonly Func<Guid, string, (IReadOnlyList<int> SeedIds, HashSet<int> LibraryIds)> _seedProvider;
 
     [GeneratedRegex(@"^[a-f0-9]{32}$", RegexOptions.IgnoreCase)]
     private static partial Regex CompactGuidRegex();
@@ -77,14 +82,18 @@ public sealed partial class SeerrDiscoverService
     public SeerrDiscoverService(
         IHttpClientFactory httpClientFactory,
         ReleaseMetadataCache cache,
-        ILogger<SeerrDiscoverService> logger)
+        ILogger<SeerrDiscoverService> logger,
+        ILibraryManager libraryManager,
+        IUserManager userManager,
+        IUserDataManager userDataManager)
         : this(
             httpClientFactory,
             cache,
             logger,
             () => Plugin.Instance?.Configuration ?? new PluginConfiguration(),
             () => DateTimeOffset.UtcNow,
-            4)
+            4,
+            (uid, mediaType) => ResolveUserLibrarySeeds(libraryManager, userManager, userDataManager, uid, mediaType))
     {
     }
 
@@ -94,7 +103,8 @@ public sealed partial class SeerrDiscoverService
         ILogger<SeerrDiscoverService> logger,
         Func<PluginConfiguration> configProvider,
         Func<DateTimeOffset> utcNow,
-        int maxDetailConcurrency)
+        int maxDetailConcurrency,
+        Func<Guid, string, (IReadOnlyList<int> SeedIds, HashSet<int> LibraryIds)>? seedProvider = null)
     {
         _httpClientFactory = httpClientFactory;
         _cache = cache;
@@ -102,6 +112,61 @@ public sealed partial class SeerrDiscoverService
         _configProvider = configProvider;
         _utcNow = utcNow;
         _detailSemaphore = new SemaphoreSlim(Math.Max(1, maxDetailConcurrency), Math.Max(1, maxDetailConcurrency));
+        _seedProvider = seedProvider ?? ((_, _) => (Array.Empty<int>(), new HashSet<int>()));
+    }
+
+    private static (IReadOnlyList<int> SeedIds, HashSet<int> LibraryIds) ResolveUserLibrarySeeds(
+        ILibraryManager libraryManager,
+        IUserManager userManager,
+        IUserDataManager userDataManager,
+        Guid jellyfinUserId,
+        string mediaType)
+    {
+        var libraryIds = new HashSet<int>();
+        var user = userManager.GetUserById(jellyfinUserId);
+        if (user is null)
+        {
+            return (Array.Empty<int>(), libraryIds);
+        }
+
+        var kind = mediaType == "movie" ? BaseItemKind.Movie : BaseItemKind.Series;
+        var items = libraryManager.GetItemList(new InternalItemsQuery(user)
+        {
+            IncludeItemTypes = [kind],
+            Recursive = true,
+            IsVirtualItem = false
+        });
+
+        var scored = new List<(int TmdbId, int Priority, DateTime SortDate, float Rating)>();
+        foreach (var item in items)
+        {
+            var rawTmdb = item.GetProviderId(MetadataProvider.Tmdb);
+            if (!int.TryParse(rawTmdb, out var tmdbId) || tmdbId <= 0)
+            {
+                continue;
+            }
+
+            libraryIds.Add(tmdbId);
+            var userData = userDataManager.GetUserData(user, item);
+            var isFav = userData?.IsFavorite == true;
+            var isPlayed = userData?.Played == true;
+            var lastPlayed = userData?.LastPlayedDate ?? DateTime.MinValue;
+            var priority = isFav ? 3 : (isPlayed ? 2 : 1);
+            var sortDate = lastPlayed != DateTime.MinValue ? lastPlayed : item.DateCreated;
+            var rating = item.CommunityRating ?? 0f;
+            scored.Add((tmdbId, priority, sortDate, rating));
+        }
+
+        var seeds = scored
+            .OrderByDescending(x => x.Priority)
+            .ThenByDescending(x => x.SortDate)
+            .ThenByDescending(x => x.Rating)
+            .Select(x => x.TmdbId)
+            .Distinct()
+            .Take(4)
+            .ToList();
+
+        return (seeds, libraryIds);
     }
 
     public static bool TryValidateSeerrUrl(string? raw, out string normalized)
@@ -256,7 +321,20 @@ public sealed partial class SeerrDiscoverService
         var seerrUserId = await ResolveSeerrUserIdAsync(seerrUrl, seerrKey, jellyfinUserId, ct).ConfigureAwait(false);
         var todayUtc = DateOnly.FromDateTime(_utcNow().UtcDateTime);
 
-        var discoverPath = ShelfCatalog.BuildSeerrDiscoverPath(mediaType, shelfId, page, todayUtc);
+        if (shelfId == "recommended")
+        {
+            var rec = await BrowseRecommendedAsync(
+                jellyfinUserId, mediaType, page, seerrUrl, seerrKey, seerrUserId, region, todayUtc, cfg, ct).ConfigureAwait(false);
+            if (rec is not null)
+            {
+                return rec;
+            }
+            // Fall back to Trending when the user has no library/watch history seeds yet.
+            shelfId = "trending";
+            shelfDef = ShelfCatalog.Shelves[shelfId];
+        }
+
+        var discoverPath = ShelfCatalog.BuildSeerrDiscoverPath(mediaType, shelfId, page, todayUtc, cfg);
         using var feedDoc = await SeerrGetJsonAsync(seerrUrl, seerrKey, seerrUserId, discoverPath, TimeSpan.FromSeconds(5), ct).ConfigureAwait(false);
 
         var root = feedDoc.RootElement;
@@ -349,8 +427,11 @@ public sealed partial class SeerrDiscoverService
             eligible = candidates;
         }
 
-        var cards = eligible
-            .OrderByDescending(c => ShelfCatalog.BayesianScore(c.VoteAverage, c.VoteCount))
+        IEnumerable<RawMediaCandidate> ordered = (cfg.EnableRatingFilter || shelfId is "acclaimed" or "classics")
+            ? eligible.OrderByDescending(c => ShelfCatalog.BayesianScore(c.VoteAverage, c.VoteCount))
+            : eligible;
+
+        var cards = ordered
             .Select(c => new DiscoverCardDto(c.Id, c.Type, c.Title, c.Overview, c.VoteAverage, c.Year, c.Poster, c.Backdrop, c.Status, c.LibraryId))
             .ToList();
 
@@ -360,6 +441,189 @@ public sealed partial class SeerrDiscoverService
             .ToList();
 
         return new BrowseResponseDto(availableShelves, page < Math.Min(totalPages, 500), cards);
+    }
+
+    private async Task<BrowseResponseDto?> BrowseRecommendedAsync(
+        Guid jellyfinUserId,
+        string mediaType,
+        int page,
+        string seerrUrl,
+        string seerrKey,
+        int seerrUserId,
+        string? region,
+        DateOnly todayUtc,
+        PluginConfiguration cfg,
+        CancellationToken ct)
+    {
+        var (seedIds, libraryIds) = _seedProvider(jellyfinUserId, mediaType);
+        if (seedIds.Count == 0)
+        {
+            return null;
+        }
+
+        var seedSet = new HashSet<int>(seedIds);
+        var endpointPrefix = mediaType == "movie" ? "/api/v1/movie" : "/api/v1/tv";
+
+        var tasks = seedIds.Select(async seedId =>
+        {
+            await _detailSemaphore.WaitAsync(ct).ConfigureAwait(false);
+            try
+            {
+                using var doc = await SeerrGetJsonAsync(
+                    seerrUrl,
+                    seerrKey,
+                    seerrUserId,
+                    $"{endpointPrefix}/{seedId}/recommendations?page={page}",
+                    TimeSpan.FromSeconds(5),
+                    ct).ConfigureAwait(false);
+
+                var list = new List<RawMediaCandidate>();
+                var hasMore = doc.RootElement.TryGetProperty("totalPages", out var tpEl) &&
+                              tpEl.TryGetInt32(out var tp) &&
+                              page < Math.Min(tp, 10);
+
+                if (doc.RootElement.TryGetProperty("results", out var resEl) && resEl.ValueKind == JsonValueKind.Array)
+                {
+                    foreach (var item in resEl.EnumerateArray())
+                    {
+                        if (item.ValueKind != JsonValueKind.Object) continue;
+                        if (item.TryGetProperty("adult", out var adultEl) && adultEl.ValueKind == JsonValueKind.True) continue;
+                        if (item.TryGetProperty("video", out var videoEl) && videoEl.ValueKind == JsonValueKind.True) continue;
+                        if (!item.TryGetProperty("id", out var idEl) || !idEl.TryGetInt32(out var id) || id <= 0) continue;
+                        if (seedSet.Contains(id) || libraryIds.Contains(id)) continue;
+
+                        var voteAverage = item.TryGetProperty("voteAverage", out var vaEl) && vaEl.TryGetDouble(out var va) ? va : 0.0;
+                        var voteCount = item.TryGetProperty("voteCount", out var vcEl) && vcEl.TryGetInt32(out var vc) ? vc : 0;
+
+                        if (cfg.EnableRatingFilter)
+                        {
+                            var minRating = Math.Clamp(cfg.MinRating, 0.0, 10.0);
+                            var minVotes = Math.Max(0, cfg.MinVoteCount);
+                            if (voteAverage < minRating || voteCount < minVotes) continue;
+                        }
+
+                        int? status = null;
+                        string? libraryId = null;
+                        if (item.TryGetProperty("mediaInfo", out var miEl) && miEl.ValueKind == JsonValueKind.Object)
+                        {
+                            if (miEl.TryGetProperty("status", out var stEl) && stEl.TryGetInt32(out var stVal))
+                            {
+                                if (stVal is 4 or 5 or 6) continue;
+                                status = stVal;
+                            }
+                            libraryId = ExtractLibraryId(miEl);
+                        }
+
+                        if (item.TryGetProperty("genreIds", out var genresEl) && genresEl.ValueKind == JsonValueKind.Array)
+                        {
+                            var excluded = false;
+                            foreach (var gEl in genresEl.EnumerateArray())
+                            {
+                                if (gEl.TryGetInt32(out var gid) && mediaType == "tv" && ShelfCatalog.IsExcludedTvGenre(gid))
+                                {
+                                    excluded = true;
+                                    break;
+                                }
+                            }
+                            if (excluded) continue;
+                        }
+
+                        var dateStr = mediaType == "movie"
+                            ? GetOptionalString(item, "releaseDate")
+                            : GetOptionalString(item, "firstAirDate");
+
+                        if (mediaType == "tv" && !DigitalReleaseEvaluator.IsAiredTvShow(dateStr, todayUtc))
+                        {
+                            continue;
+                        }
+
+                        var title = GetOptionalString(item, "title") ?? GetOptionalString(item, "name") ?? string.Empty;
+                        if (string.IsNullOrWhiteSpace(title)) continue;
+
+                        list.Add(new RawMediaCandidate(
+                            id,
+                            mediaType,
+                            title,
+                            GetOptionalString(item, "overview") ?? string.Empty,
+                            voteAverage,
+                            voteCount,
+                            dateStr is not null && dateStr.Length >= 4 ? dateStr[..4] : string.Empty,
+                            ShelfCatalog.SanitizeImagePath(GetOptionalString(item, "posterPath")),
+                            ShelfCatalog.SanitizeImagePath(GetOptionalString(item, "backdropPath")),
+                            status,
+                            libraryId));
+                    }
+                }
+
+                return (Items: list, HasMore: hasMore);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                _logger.LogDebug(ex, "Seerr recommendations lookup failed for seed {SeedId}", seedId);
+                return (Items: new List<RawMediaCandidate>(), HasMore: false);
+            }
+            finally
+            {
+                _detailSemaphore.Release();
+            }
+        });
+
+        var batchResults = await Task.WhenAll(tasks).ConfigureAwait(false);
+        var byId = new Dictionary<int, (RawMediaCandidate Candidate, int Hits)>();
+        var anyMore = false;
+        foreach (var batch in batchResults)
+        {
+            if (batch.HasMore) anyMore = true;
+            foreach (var c in batch.Items)
+            {
+                if (byId.TryGetValue(c.Id, out var existing))
+                {
+                    byId[c.Id] = (existing.Candidate, existing.Hits + 1);
+                }
+                else
+                {
+                    byId[c.Id] = (c, 1);
+                }
+            }
+        }
+
+        if (byId.Count == 0)
+        {
+            return null;
+        }
+
+        var merged = byId.Values
+            .OrderByDescending(x => x.Hits)
+            .ThenByDescending(x => cfg.EnableRatingFilter ? ShelfCatalog.BayesianScore(x.Candidate.VoteAverage, x.Candidate.VoteCount) : x.Candidate.VoteAverage)
+            .Select(x => x.Candidate)
+            .Take(24)
+            .ToList();
+
+        List<RawMediaCandidate> eligible;
+        if (mediaType == "movie" && cfg.RequireDigitalRelease)
+        {
+            eligible = await FilterDigitalMoviesAsync(merged, seerrUrl, seerrKey, seerrUserId, region, todayUtc, cfg.FilterBudgetMs, ct).ConfigureAwait(false);
+        }
+        else
+        {
+            eligible = merged;
+        }
+
+        if (eligible.Count == 0)
+        {
+            return null;
+        }
+
+        var cards = eligible
+            .Select(c => new DiscoverCardDto(c.Id, c.Type, c.Title, c.Overview, c.VoteAverage, c.Year, c.Poster, c.Backdrop, c.Status, c.LibraryId))
+            .ToList();
+
+        var availableShelves = ShelfCatalog.Shelves.Values
+            .Where(s => (mediaType == "movie" ? s.Movie : s.Tv) is not null)
+            .Select(s => new[] { s.Id, s.Label })
+            .ToList();
+
+        return new BrowseResponseDto(availableShelves, anyMore, cards);
     }
 
     private async Task<List<RawMediaCandidate>> FilterDigitalMoviesAsync(

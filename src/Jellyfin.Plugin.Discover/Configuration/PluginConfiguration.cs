@@ -27,15 +27,24 @@ public class PluginConfiguration : BasePluginConfiguration
     /// </summary>
     public bool RequireDigitalRelease { get; set; } = true;
 
-
     /// <summary>
-    /// Optional path to a local JSON file containing custom curated shelves (e.g. Recommended Movies / Shows).
-    /// Leave empty for standard genre & acclaimed shelves only.
+    /// When true, applies Minimum Rating and Minimum Vote Count floors across Discover shelves.
+    /// Off by default so shelves return standard TMDB/Seerr results unless opted in.
     /// </summary>
-    public string CuratedFilePath { get; set; } = string.Empty;
+    public bool EnableRatingFilter { get; set; } = false;
 
     /// <summary>
-    /// Maximum concurrent movie detail lookups to Seerr across the entire server.
+    /// Minimum TMDB rating (0.0 to 10.0) used when EnableRatingFilter is true.
+    /// </summary>
+    public double MinRating { get; set; } = 7.0;
+
+    /// <summary>
+    /// Minimum TMDB vote count used when EnableRatingFilter is true.
+    /// </summary>
+    public int MinVoteCount { get; set; } = 200;
+
+    /// <summary>
+    /// Maximum concurrent detail lookups to Seerr across the entire server.
     /// </summary>
     public int MaxDetailConcurrency { get; set; } = 4;
 
