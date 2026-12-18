@@ -38,7 +38,7 @@ A Jellyfin plugin that adds a Seerr-backed Discover page, personalized recommend
 
 ## Install
 
-Setup requires only one API key (your Seerr API key), because Seerr already connects to TMDB, Radarr, and Sonarr.
+Discover works on stock Jellyfin with no theme or other Jellyfin plugins required. Setup requires only one API key (your Seerr API key), because Seerr already connects to TMDB, Radarr, and Sonarr.
 
 1. In Jellyfin, open Dashboard, then Plugins, then Repositories, and add:
    - Name: `Discover`
