@@ -84,10 +84,11 @@ jobs:
           manifest = [{
             "guid": "d7e4b2c1-9a3f-48d6-b512-7c9f3a6e4108",
             "name": "Discover",
-            "description": "Scrollable anti-slop Discover page for Jellyfin Web powered by Seerr, with strict TMDB digital-release verification and TV season selection.",
-            "overview": "1-click Discover page for Jellyfin Web powered by Seerr (no extra containers, reverse proxy routes, or helper plugins).",
+            "description": "Seerr-backed Discover page for Jellyfin Web with watch-history recommendations, digital-release verification, and TV season selection.",
+            "overview": "Discover page, watch-history recommendations, and home screen shelves for Jellyfin Web powered by Seerr.",
             "owner": sys.argv[1].split("/")[0],
             "category": "General",
+            "imageUrl": "https://raw.githubusercontent.com/" + sys.argv[1] + "/main/docs/artwork/discover-banner.png",
             "versions": json.loads(sys.argv[2])
           }]
           with open("dist/manifest.json", "w") as f:

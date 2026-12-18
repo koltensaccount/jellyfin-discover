@@ -28,7 +28,7 @@ public class Plugin : BasePlugin<PluginConfiguration>, IHasWebPages
     public override Guid Id => PluginGuid;
 
     public override string Description =>
-        "Scrollable anti-slop Discover page for Jellyfin Web powered by Seerr, with strict TMDB digital-release verification and TV season selection.";
+        "Seerr-backed Discover page for Jellyfin Web with watch-history recommendations, digital-release verification, and TV season selection.";
 
     public IEnumerable<PluginPageInfo> GetPages()
     {

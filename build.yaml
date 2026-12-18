@@ -1,9 +1,9 @@
 name: "Discover"
 guid: "d7e4b2c1-9a3f-48d6-b512-7c9f3a6e4108"
-version: "2.0.0.0"
+version: "2.0.1.0"
 targetAbi: "12.4.0.0"
 framework: "net10.0"
-overview: "Scrollable anti-slop Discover page for Jellyfin Web powered by Seerr, with strict digital-release filtering and TV season selection."
+overview: "Seerr-backed Discover page for Jellyfin Web with watch-history recommendations, digital-release verification, and TV season selection."
 description: >
   Adds a native Discover tab to Jellyfin Web with quality-calibrated movie and TV shelves,
   strict TMDB digital-release verification, live library links, and explicit TV season requests
@@ -12,4 +12,4 @@ owner: "koltensaccount"
 category: "General"
 artifacts:
   - "Jellyfin.Plugin.Discover.dll"
-changelog: "Generalized Discover: automatic personalized Recommended Movies & Shows from Jellyfin watch history/favorites via Seerr, Trending shelves, opt-in configurable rating/vote floors, and removal of hardcoded curated JSON."
+changelog: "Add 16:9 Discover plugin catalog artwork and clean up plugin overview text."
